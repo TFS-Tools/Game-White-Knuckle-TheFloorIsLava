@@ -1,0 +1,6 @@
+Directory.Build.props.user
+.local-backup/
+TheFloorIsLava/bin/
+TheFloorIsLava/obj/
+tools/ApiDump/bin/
+tools/ApiDump/obj/

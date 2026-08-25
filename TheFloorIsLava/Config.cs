@@ -1,7 +1,10 @@
+// BepInEx configuration bindings for balance, lava, fanning, and debug options.
+
 using BepInEx.Configuration;
 
 namespace TheFloorIsLava;
 
+/// <summary>Typed accessors for all mod settings in the BepInEx config file.</summary>
 internal sealed class Config
 {
     public ConfigEntry<float> MaxHealth { get; }
@@ -27,7 +30,12 @@ internal sealed class Config
     public ConfigEntry<float> LavaShapeJitter { get; }
     public ConfigEntry<float> LavaScaleJitter { get; }
     public ConfigEntry<float> LavaEmissionStrength { get; }
+    public ConfigEntry<float> LavaTranslucency { get; }
     public ConfigEntry<bool> LavaDrips { get; }
+    public ConfigEntry<float> LavaDripMaxLength { get; }
+    public ConfigEntry<float> LavaDripStubLength { get; }
+    public ConfigEntry<float> LavaDripMaxWorldY { get; }
+    public ConfigEntry<float> LavaDripHeightMargin { get; }
     public ConfigEntry<float> ThinFloorThreshold { get; }
     public ConfigEntry<float> RenderDistance { get; }
     public ConfigEntry<float> SurfaceGridStep { get; }
@@ -60,10 +68,10 @@ internal sealed class Config
 
     public Config(ConfigFile file)
     {
-        MaxHealth = file.Bind("Balance", "MaxHealth", 100f, "Extra health maximum.");
-        LavaDps = file.Bind("Balance", "LavaDamagePerSecond", 7.5f, "Extra health lost per second on hot lava.");
-        HealthRegen = file.Bind("Balance", "HealthRegenPerSecond", 10f, "Extra health healed per second after regen starts.");
-        HealthRegenDelay = file.Bind("Balance", "HealthRegenDelay", 2f, "Seconds without lava damage before HP regen.");
+        MaxHealth = file.Bind("Balance", "MaxHealth", 100f, "Maximum heat resistance (absorbs lava before player HP).");
+        LavaDps = file.Bind("Balance", "LavaDamagePerSecond", 7.5f, "Heat/player damage per second on hot lava.");
+        HealthRegen = file.Bind("Balance", "HealthRegenPerSecond", 10f, "Heat resistance regen per second after delay.");
+        HealthRegenDelay = file.Bind("Balance", "HealthRegenDelay", 2f, "Seconds without lava damage before heat regen.");
         GripRegen = file.Bind("Balance", "GripRegenPerSecond", 0.4f, "Hand stamina regen per second while on lava.");
 
         MaxTiltDegrees = file.Bind("Lava", "MaxTiltDegrees", 20f, "Max upward floor tilt in degrees.");
@@ -79,14 +87,22 @@ internal sealed class Config
         VisualScale = file.Bind("Lava", "VisualScale", 1.0f, "Lava zone radius multiplier.");
         DensityMin = file.Bind("Lava", "DensityMin", 0.32f, "Noise floor for patch coverage [0..1].");
         NoiseScale = file.Bind("Lava", "NoiseScale", 0.18f, "Density noise frequency.");
-        LavaHeightVariance = file.Bind("Lava", "LavaHeightVariance", 0.05f, "Max mesh dome height in meters.");
+        LavaHeightVariance = file.Bind("Lava", "LavaHeightVariance", 0.07f, "Max mesh dome height in meters.");
         LavaShapeJitter = file.Bind("Lava", "LavaShapeJitter", 0.4f, "Patch edge irregularity [0..1].");
         LavaScaleJitter = file.Bind("Lava", "LavaScaleJitter", 0.25f, "Per-zone radius variation fraction.");
-        LavaEmissionStrength = file.Bind("Lava", "LavaEmissionStrength", 0.6f, "Glow brightness multiplier.");
-        LavaDrips = file.Bind("Lava", "LavaDrips", true, "Drips under thin floors.");
+        LavaEmissionStrength = file.Bind("Lava", "LavaEmissionStrength", 0.48f, "Glow brightness multiplier.");
+        LavaTranslucency = file.Bind("Lava", "LavaTranslucency", 0.22f,
+            "See-through amount via dithered alpha clip [0..1]. Cheap — no full transparency sorting.");
+        LavaDrips = file.Bind("Lava", "LavaDrips", true, "Short lava drips from ledges and surface edges.");
+        LavaDripMaxLength = file.Bind("Lava", "DripMaxLength", 3.5f, "Max hang length in meters when structure is below.");
+        LavaDripStubLength = file.Bind("Lava", "DripStubLength", 0.35f, "Overlap length on free-hanging ledges (meters).");
+        LavaDripMaxWorldY = file.Bind("Lava", "DripMaxWorldY", -1f,
+            "Max world Y for drip visuals (inclusive). -1 = auto from starting floor plus DripHeightMargin.");
+        LavaDripHeightMargin = file.Bind("Lava", "DripHeightMargin", 0.5f,
+            "When DripMaxWorldY is auto: drips only spawn at or below starting floor Y + this margin. Higher anchors are skipped (no ceiling spiderwebs).");
         ThinFloorThreshold = file.Bind("Lava", "ThinFloorThreshold", 0.6f, "Collider height below which drips apply.");
         RenderDistance = file.Bind("Performance", "RenderDistance", 35f, "Hide lava meshes beyond this range.");
-        SurfaceGridStep = file.Bind("Performance", "SurfaceGridStep", 0.45f, "Merged surface mesh grid step.");
+        SurfaceGridStep = file.Bind("Performance", "SurfaceGridStep", 0.26f, "Merged surface mesh grid step.");
         SurfaceInfluenceRadius = file.Bind("Lava", "SurfaceInfluenceRadius", 1.1f, "Zone merge radius on surface mesh.");
         TextureWorldScale = file.Bind("Lava", "TextureWorldScale", 0.45f, "World-space lava texture scale.");
         LODUpdateInterval = file.Bind("Performance", "LODUpdateInterval", 0.5f, "Seconds between render culling passes.");
@@ -112,6 +128,6 @@ internal sealed class Config
         FanningFullyCooledThreshold = file.Bind("Fanning", "FullyCooledThreshold", 0.01f, "Heat at or below this counts as fully cooled.");
         FanningRecentCoolWindow = file.Bind("Fanning", "RecentCoolWindow", 0.35f, "Seconds after cooling before reheat starts.");
 
-        DebugLog = file.Bind("Debug", "LogStatus", true, "Write status lines to BepInEx log every second.");
+        DebugLog = file.Bind("Debug", "LogStatus", false, "Write status lines to BepInEx log every second.");
     }
 }

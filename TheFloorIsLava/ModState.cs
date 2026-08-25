@@ -1,10 +1,13 @@
+// Shared run/lava flags for the plugin and Harmony patches.
+
 namespace TheFloorIsLava;
 
-/// <summary>Global flags shared by the plugin and Harmony patches.</summary>
+/// <summary>Global state visible to Harmony prefixes during a modded run.</summary>
 internal static class ModState
 {
-    /// <summary>Single source of truth for whether a modded run is active.</summary>
+    /// <summary>True while the mod owns an active campaign run.</summary>
     public static bool RunActive;
+
+    /// <summary>True while the player is standing on a lava zone this frame.</summary>
     public static bool OnLavaZone;
-    public static float LavaHeatMultiplier = 1f;
 }

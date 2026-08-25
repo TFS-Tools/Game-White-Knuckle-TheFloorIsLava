@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -12,7 +13,7 @@ if (args.Length > 0 && args[0] == "handholds")
 
 if (args.Length > 0 && args[0] == "nest")
 {
-    var d = args.Length > 1 ? args[1] : @"c:\Users\TFS\Documents\projects\White Knuckle\White Knuckle_Data\Managed";
+    var d = args.Length > 1 ? args[1] : @"C:\Users\TFS\Documents\projects\White Knuckle\White Knuckle_Data\Managed";
     var rr = new DefaultAssemblyResolver();
     rr.AddSearchDirectory(d);
     var aa = AssemblyDefinition.ReadAssembly(Path.Combine(d, "Assembly-CSharp.dll"), new ReaderParameters { AssemblyResolver = rr });
@@ -31,7 +32,7 @@ if (args.Length > 0 && args[0] == "nest")
 
 if (args.Length > 0 && args[0] == "findtype")
 {
-    var d = args.Length > 1 ? args[1] : @"c:\Users\TFS\Documents\projects\White Knuckle\White Knuckle_Data\Managed";
+    var d = args.Length > 1 ? args[1] : @"C:\Users\TFS\Documents\projects\White Knuckle\White Knuckle_Data\Managed";
     var search = args.Length > 2 ? args[2] : "Hand";
     var rr = new DefaultAssemblyResolver();
     rr.AddSearchDirectory(d);
@@ -50,7 +51,7 @@ if (args.Length > 0 && args[0] == "findtype")
 
 if (args.Length > 0 && args[0] == "grab")
 {
-    var d = args.Length > 1 ? args[1] : @"c:\Users\TFS\Documents\projects\White Knuckle\White Knuckle_Data\Managed";
+    var d = args.Length > 1 ? args[1] : @"C:\Users\TFS\Documents\projects\White Knuckle\White Knuckle_Data\Managed";
     var rr = new DefaultAssemblyResolver();
     rr.AddSearchDirectory(d);
     var aa = AssemblyDefinition.ReadAssembly(Path.Combine(d, "Assembly-CSharp.dll"), new ReaderParameters { AssemblyResolver = rr });
@@ -67,7 +68,7 @@ if (args.Length > 0 && args[0] == "grab")
 
 if (args.Length > 0 && args[0] == "body")
 {
-    var d = args.Length > 1 ? args[1] : @"c:\Users\TFS\Documents\projects\White Knuckle\White Knuckle_Data\Managed";
+    var d = args.Length > 1 ? args[1] : @"C:\Users\TFS\Documents\projects\White Knuckle\White Knuckle_Data\Managed";
     var typeName = args.Length > 2 ? args[2] : "CL_Prop";
     var methodFilter = args.Length > 3 ? args[3] : "Start|Initialize|Pickup|Interact|CanInteract";
     var rr = new DefaultAssemblyResolver();
@@ -87,7 +88,7 @@ if (args.Length > 0 && args[0] == "body")
 
 if (args.Length > 0 && args[0] == "prop")
 {
-    var d = args.Length > 1 ? args[1] : @"c:\Users\TFS\Documents\projects\White Knuckle\White Knuckle_Data\Managed";
+    var d = args.Length > 1 ? args[1] : @"C:\Users\TFS\Documents\projects\White Knuckle\White Knuckle_Data\Managed";
     var rr = new DefaultAssemblyResolver();
     rr.AddSearchDirectory(d);
     var aa = AssemblyDefinition.ReadAssembly(Path.Combine(d, "Assembly-CSharp.dll"), new ReaderParameters { AssemblyResolver = rr });
@@ -117,7 +118,7 @@ if (args.Length > 0 && args[0] == "prop")
 
 if (args.Length > 0 && args[0] == "hand")
 {
-    var d = args.Length > 1 ? args[1] : @"c:\Users\TFS\Documents\projects\White Knuckle\White Knuckle_Data\Managed";
+    var d = args.Length > 1 ? args[1] : @"C:\Users\TFS\Documents\projects\White Knuckle\White Knuckle_Data\Managed";
     var rr = new DefaultAssemblyResolver();
     rr.AddSearchDirectory(d);
     var aa = AssemblyDefinition.ReadAssembly(Path.Combine(d, "Assembly-CSharp.dll"), new ReaderParameters { AssemblyResolver = rr });
@@ -158,7 +159,7 @@ if (args.Length > 0 && args[0] == "probe")
     return;
 }
 
-var gameDir = args.Length > 0 ? args[0] : @"c:\Users\TFS\Documents\projects\White Knuckle\White Knuckle_Data\Managed";
+var gameDir = args.Length > 0 ? args[0] : @"C:\Users\TFS\Documents\projects\White Knuckle\White Knuckle_Data\Managed";
 var resolver = new DefaultAssemblyResolver();
 resolver.AddSearchDirectory(gameDir);
 var reader = new ReaderParameters { AssemblyResolver = resolver };

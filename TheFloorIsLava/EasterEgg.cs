@@ -1,7 +1,10 @@
+// Optional gesture that rips the health bar into a grabbable 3D prop.
+
 using UnityEngine;
 
 namespace TheFloorIsLava;
 
+/// <summary>Hidden look-down + crouch + dual-grab gesture and 3D HP-bar drop.</summary>
 internal sealed class EasterEgg
 {
     private readonly Config _cfg;
@@ -11,11 +14,17 @@ internal sealed class EasterEgg
     private float _animTime;
     private bool _propSpawned;
     private GameObject? _droppedProp;
+    private Material? _faceMaterial;
+    private static CL_Prop? _cachedPropTemplate;
 
     public EasterEgg(Config cfg) => _cfg = cfg;
 
     public bool Triggered => _triggered;
     public bool Done => _propSpawned;
+    /// <summary>True during the rip animation, before the 3D prop spawns.</summary>
+    public bool Animating => _triggered && !_propSpawned;
+    /// <summary>True while lava heat/HP damage should be suppressed (gesture rip + rest of run).</summary>
+    public bool BlocksLavaDamage => Animating || Done;
 
     public void Reset()
     {
@@ -28,11 +37,22 @@ internal sealed class EasterEgg
             Object.Destroy(_droppedProp);
             _droppedProp = null;
         }
+
+        if (_faceMaterial != null)
+        {
+            Object.Destroy(_faceMaterial);
+            _faceMaterial = null;
+        }
     }
 
     public void Tick(ENT_Player player, float dt, HealthBar ui)
     {
-        if (_propSpawned) return;
+        if (_propSpawned)
+        {
+            if (_faceMaterial != null)
+                HeatBarPattern.ApplyScroll(_faceMaterial);
+            return;
+        }
         if (player == null) { _conditionTime = 0f; return; }
 
         if (_triggered)
@@ -122,7 +142,8 @@ internal sealed class EasterEgg
     private void SpawnDroppedHpBar(ENT_Player player, HealthBar ui)
     {
         _propSpawned = true;
-        ui.Hide();
+        _triggered = false;
+        ui.HideHeatBar();
         ui.ResetTransform();
 
         // Spawn at the camera's forward vector. Camera + forward is reliably
@@ -137,26 +158,24 @@ internal sealed class EasterEgg
         var pos = camPos + horiz * 0.7f + Vector3.up * -0.15f;
         var rot = Quaternion.LookRotation(horiz, Vector3.up);
 
-        Plugin.LogInfo($"EasterEgg: spawning HP-bar prop. spawnPos={pos}");
-
-        // Preferred path: clone an existing CL_Prop so the hand-grab pipeline
-        // picks it up like a box. Falls back to a free physics object if the
-        // clone path fails for any reason.
         _droppedProp = TryCloneCLProp(pos, rot, player) ?? CreateFreeProp(pos, rot, player);
         if (_droppedProp == null)
+            Plugin.LogInfo("EasterEgg: prop spawn failed.");
+        else
         {
-            Plugin.LogInfo("EasterEgg: !! prop spawn returned NULL — nothing visible !!");
-            return;
+            CacheFaceMaterial(_droppedProp);
+            Plugin.LogInfo($"EasterEgg: prop spawned at {pos} — lava damage disabled for this run.");
         }
+    }
 
-        var rends = _droppedProp.GetComponentsInChildren<MeshRenderer>(true);
-        var firstMr = rends.Length > 0 ? rends[0] : null;
-        var hasProp = _droppedProp.GetComponent<CL_Prop>() != null;
-        Plugin.LogInfo(
-            $"EasterEgg: HP-bar tablet spawned as '{_droppedProp.name}' " +
-            $"pos={_droppedProp.transform.position} active={_droppedProp.activeInHierarchy} " +
-            $"grabbable={hasProp} renderers={rends.Length} " +
-            $"firstMatShader='{firstMr?.sharedMaterial?.shader?.name}'. Lava damage is now disabled.");
+    private void CacheFaceMaterial(GameObject root)
+    {
+        var face = root.transform.Find("HpBarTablet/HeatFace") ?? root.transform.Find("HeatFace");
+        if (face == null)
+            return;
+        var mr = face.GetComponent<MeshRenderer>();
+        if (mr != null)
+            _faceMaterial = mr.material;
     }
 
     // -------------------------------------------------------------------------
@@ -179,14 +198,19 @@ internal sealed class EasterEgg
     /// </summary>
     private static GameObject? TryCloneCLProp(Vector3 pos, Quaternion rot, ENT_Player player)
     {
-        CL_Prop? template = null;
-        foreach (var p in Object.FindObjectsOfType<CL_Prop>())
+        var template = _cachedPropTemplate;
+        if (template == null || !template.gameObject.activeInHierarchy)
         {
-            if (p != null && p.gameObject != null && p.gameObject.activeInHierarchy)
+            _cachedPropTemplate = null;
+            foreach (var p in Object.FindObjectsOfType<CL_Prop>())
             {
-                template = p;
-                break;
+                if (p != null && p.gameObject != null && p.gameObject.activeInHierarchy)
+                {
+                    _cachedPropTemplate = p;
+                    break;
+                }
             }
+            template = _cachedPropTemplate;
         }
         if (template == null)
         {
@@ -235,7 +259,7 @@ internal sealed class EasterEgg
             // Resize the prop's colliders to the HP-bar tablet shape so the
             // hand raycast hits something the right size. Disable any mesh
             // collider whose geometry we can't easily resize.
-            var size = new Vector3(TabletLength, 0.10f, 0.15f);
+            var size = new Vector3(TabletLength, TabletThickness, TabletDepth);
             var hasBox = false;
             foreach (var col in clone.GetComponentsInChildren<Collider>(true))
             {
@@ -286,13 +310,11 @@ internal sealed class EasterEgg
             }
 
             Object.Destroy(inactiveParent);
-            Plugin.LogInfo($"EasterEgg: cloned CL_Prop template '{template.name}' as grabbable HP-bar tablet.");
             return clone;
         }
         catch (System.Exception e)
         {
-            Plugin.LogInfo($"EasterEgg: CL_Prop clone path failed ({e.GetType().Name}: {e.Message}). " +
-                           "Falling back to free physics prop.");
+            Plugin.LogInfo($"EasterEgg: CL_Prop clone failed ({e.GetType().Name}: {e.Message}).");
             if (clone != null) Object.Destroy(clone);
             if (inactiveParent != null) Object.Destroy(inactiveParent);
             return null;
@@ -313,7 +335,7 @@ internal sealed class EasterEgg
         // oversized in Y/Z to give a stable collider that won't tunnel during
         // the throw and lets the player grab/kick it like a solid object.
         var col = go.AddComponent<BoxCollider>();
-        col.size = new Vector3(TabletLength, 0.10f, 0.15f);
+        col.size = new Vector3(TabletLength, TabletThickness, TabletDepth);
         col.center = Vector3.zero;
 
         var rb = go.AddComponent<Rigidbody>();
@@ -342,49 +364,37 @@ internal sealed class EasterEgg
             Random.Range(-0.2f, 0.2f)), ForceMode.Impulse);
     }
 
-    // Tablet dimensions — 3x longer than the original 0.45 m, with a slightly
-    // taller "border" so the bar reads as a clearly framed health bar instead
-    // of a flat black tile when viewed from any angle.
+    // Tablet dimensions — 75% thinner than v1.15; heat face uses the GUI texture.
     private const float TabletLength = 1.50f;
-    private const float TabletThickness = 0.05f;
-    private const float TabletDepth = 0.12f;
+    private const float TabletThickness = 0.035f;
+    private const float TabletDepth = 0.03f;
+    private const float FaceMargin = 0.012f;
 
-    /// <summary>Builds the HP-bar tablet as two solid-colored emissive cubes:
-    /// a white outer "border" slab and a slightly-taller red inner "fill"
-    /// that sticks out top and bottom. From above/below (the natural view
-    /// once the tablet lands on the floor) it reads as a red bar inside a
-    /// white frame. The red fill peeks past the white slab in Y so the bar's
-    /// red shows on the long faces too. Uses the same alpha-tested URP/Unlit
-    /// material recipe that the lava patches use (proven to render on this
-    /// build) plus emission so the bar is visible in any scene lighting.</summary>
+    /// <summary>Flat heat-bar tablet: silver frame with a textured front face matching the HUD.</summary>
     private static GameObject BuildHpBarVisual()
     {
         var root = new GameObject("HpBarTablet");
 
-        // Outer white "border" slab.
-        var border = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        var faceH = TabletThickness * 3f;
+        var faceW = TabletLength;
+        var faceMat = HeatBarShaders.CreateWorldFaceMaterial();
+        var borderMat = BuildEmissiveSolid(new Color(0.78f, 0.80f, 0.84f, 1f), 0.9f, "Border");
+
+        var border = GameObject.CreatePrimitive(PrimitiveType.Quad);
         Object.Destroy(border.GetComponent<Collider>());
         border.name = "Border";
         border.transform.SetParent(root.transform, false);
-        border.transform.localScale = new Vector3(TabletLength, TabletThickness, TabletDepth);
-        border.transform.localPosition = Vector3.zero;
-        ConfigureRenderer(border.GetComponent<MeshRenderer>(),
-            BuildEmissiveSolid(new Color(0.96f, 0.96f, 0.96f, 1f), 1.0f, "Border"));
+        border.transform.localScale = new Vector3(faceW + FaceMargin * 2f, faceH + FaceMargin * 2f, 1f);
+        border.transform.localPosition = new Vector3(0f, 0f, 0f);
+        ConfigureRenderer(border.GetComponent<MeshRenderer>(), borderMat);
 
-        // Red "fill" — slightly larger in Y (so it pokes above/below the
-        // white slab, showing red on the long faces), slightly smaller in
-        // X+Z (so the white border is visible around it from top/bottom).
-        var fill = GameObject.CreatePrimitive(PrimitiveType.Cube);
-        Object.Destroy(fill.GetComponent<Collider>());
-        fill.name = "Fill";
-        fill.transform.SetParent(root.transform, false);
-        fill.transform.localScale = new Vector3(
-            TabletLength - 0.06f,
-            TabletThickness + 0.02f,
-            TabletDepth - 0.03f);
-        fill.transform.localPosition = Vector3.zero;
-        ConfigureRenderer(fill.GetComponent<MeshRenderer>(),
-            BuildEmissiveSolid(new Color(0.95f, 0.13f, 0.10f, 1f), 2.0f, "Fill"));
+        var face = GameObject.CreatePrimitive(PrimitiveType.Quad);
+        Object.Destroy(face.GetComponent<Collider>());
+        face.name = "HeatFace";
+        face.transform.SetParent(root.transform, false);
+        face.transform.localScale = new Vector3(faceW, faceH, 1f);
+        face.transform.localPosition = new Vector3(0f, 0f, -0.001f);
+        ConfigureRenderer(face.GetComponent<MeshRenderer>(), faceMat);
 
         return root;
     }
@@ -453,9 +463,6 @@ internal sealed class EasterEgg
         mat.DisableKeyword("_SURFACE_TYPE_TRANSPARENT");
         mat.DisableKeyword("_ALPHABLEND_ON");
         mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
-
-        Plugin.LogInfo($"EasterEgg: {nameSuffix} material — shader='{shaderName}' " +
-                       $"color={color} emission={emission}");
 
         return mat;
     }

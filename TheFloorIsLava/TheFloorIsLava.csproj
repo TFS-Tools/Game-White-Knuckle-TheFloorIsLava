@@ -2,16 +2,20 @@
   <PropertyGroup>
     <TargetFramework>netstandard2.1</TargetFramework>
     <LangVersion>latest</LangVersion>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>enable</Nullable>
     <AssemblyName>TheFloorIsLava</AssemblyName>
     <RootNamespace>TheFloorIsLava</RootNamespace>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <OutputPath>bin\$(Configuration)\</OutputPath>
-    <GameRoot Condition="'$(GameRoot)' == ''">..\..\White Knuckle</GameRoot>
+    <!-- Override GameRoot via ../Directory.Build.props.user (see Directory.Build.props.user.example). -->
+    <GameRoot Condition="'$(GameRoot)' == ''">..\..\..\projects\White Knuckle</GameRoot>
     <ManagedPath>$(GameRoot)\White Knuckle_Data\Managed</ManagedPath>
     <BepInExPath>$(GameRoot)\BepInEx\core</BepInExPath>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="Lava\LavaField.Legacy.cs" />
+  </ItemGroup>
 
   <ItemGroup>
     <Reference Include="BepInEx">

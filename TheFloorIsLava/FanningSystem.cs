@@ -1,8 +1,11 @@
+// Fan-to-cool lava spots, heat recovery, and gust visuals.
+
 using System.Collections.Generic;
 using UnityEngine;
 
 namespace TheFloorIsLava;
 
+/// <summary>Grab-cycle cooling spots that reduce lava damage under the player.</summary>
 internal sealed class FanningSystem
 {
     private readonly Config _cfg;
@@ -31,7 +34,6 @@ internal sealed class FanningSystem
         _hand1LastCycleTime = -999f;
         _wasOnLava = false;
         _attachedSpot = null;
-        ModState.LavaHeatMultiplier = 1f;
         _hand0.Reset();
         _hand1.Reset();
         ClearSpots();

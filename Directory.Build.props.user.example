@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <!-- Copy to Directory.Build.props.user (gitignored) and set your local White Knuckle install path. -->
+    <GameRoot>C:\Users\TFS\Documents\projects\White Knuckle</GameRoot>
+  </PropertyGroup>
+</Project>
