@@ -1076,7 +1076,7 @@ internal sealed class LavaField
         if (mat.HasProperty("_ZWrite")) mat.SetFloat("_ZWrite", 1f);
         if (mat.HasProperty("_Cull")) mat.SetFloat("_Cull", 0f);
         if (mat.HasProperty("_AlphaClip")) mat.SetFloat("_AlphaClip", 1f);
-        if (mat.HasProperty("_Cutoff")) mat.SetFloat("_Cutoff", 0.38f);
+        if (mat.HasProperty("_Cutoff")) mat.SetFloat("_Cutoff", 0.22f);
         mat.EnableKeyword("_ALPHATEST_ON");
         mat.DisableKeyword("_SURFACE_TYPE_TRANSPARENT");
         mat.DisableKeyword("_ALPHABLEND_ON");
@@ -1103,10 +1103,10 @@ internal sealed class LavaField
         if (mat.HasProperty("_Blend")) mat.SetFloat("_Blend", 2f);
         if (mat.HasProperty("_SrcBlend")) mat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.One);
         if (mat.HasProperty("_DstBlend")) mat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.One);
-        if (mat.HasProperty("_ZWrite")) mat.SetFloat("_ZWrite", 0f);
+        if (mat.HasProperty("_ZWrite")) mat.SetFloat("_ZWrite", 1f);
         if (mat.HasProperty("_Cull")) mat.SetFloat("_Cull", 0f);
         if (mat.HasProperty("_AlphaClip")) mat.SetFloat("_AlphaClip", 1f);
-        if (mat.HasProperty("_Cutoff")) mat.SetFloat("_Cutoff", 0.32f);
+        if (mat.HasProperty("_Cutoff")) mat.SetFloat("_Cutoff", 0.18f);
 
         mat.EnableKeyword("_EMISSION");
         var em = new Color(1.15f, 0.38f, 0.06f) * intensity * 0.8f;
@@ -1790,17 +1790,9 @@ internal sealed class LavaField
                     verts[idx] = new Vector3(wx - localOrigin.x, vy - localOrigin.y + lift, wz - localOrigin.z);
                     uvs[idx] = new Vector2(wx * texScale, wz * texScale);
 
-                    var shapeAlpha = coverage > 0.08f
+                    var shapeAlpha = coverage > 0.06f
                         ? 1f
-                        : Mathf.SmoothStep(0f, 1f, coverage / 0.08f);
-                    if (translucency > 0.001f && coverage > 0.55f)
-                    {
-                        var core = Mathf.Clamp01((coverage - 0.55f) / 0.35f);
-                        var dim = 1f - translucency * 0.16f * core;
-                        r *= dim;
-                        g *= dim;
-                        blue *= dim;
-                    }
+                        : Mathf.SmoothStep(0f, 1f, coverage / 0.06f);
                     colors[idx] = new Color(
                         Mathf.Clamp01(r),
                         Mathf.Clamp01(g),
