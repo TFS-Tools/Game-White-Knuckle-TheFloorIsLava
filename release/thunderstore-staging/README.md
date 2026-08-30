@@ -1,6 +1,8 @@
 # The Floor Is Lava
 
-BepInEx mod for White Knuckle. Upward floors become lava. Extra health bar, grip regen on heat, fan-to-cool spots.
+BepInEx mod for White Knuckle. Upward floors become lava. Hearts + heat bar, grip regen on heat, fan-to-cool spots, main-menu lava.
+
+**Version 1.29.13**
 
 ## Install
 

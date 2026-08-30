@@ -2,7 +2,7 @@
 
 ## What the mod does
 
-- **Lava** appears on upward-facing floors (not handholds or climb walls).
+- **Lava** appears on upward-facing floors (not handholds or climb walls), baked as per-level mesh overlays.
 - **Hearts (top row)** — Minecraft-style display of your **real in-game health** (steam, creatures, fall damage, projectiles, everything).
 - **Heat bar (bottom row)** — heat resistance that **absorbs lava damage first**. When depleted, lava burns your actual health.
 - **Grip on lava** — hand stamina does not drain from lava contact and slowly refills while you stand on heat.
@@ -19,7 +19,7 @@ When a campaign run begins, two HUD elements appear at the bottom center:
 
 ### Lava damage
 
-Stand on glowing lava patches. Damage hits **heat resistance first**. When heat is gone, lava damages your **real health** (hearts).
+Stand on glowing lava. Damage hits **heat resistance first**. When heat is gone, lava damages your **real health** (hearts).
 
 Leave lava or cool a spot to start regenerating heat after a short delay (`HealthRegenDelay`).
 
@@ -46,7 +46,7 @@ Lower-end PCs can raise these in config:
 | `RenderDistance` | `25` |
 | `SurfaceGridStep` | `0.6` |
 | `LODUpdateInterval` | `1.0` |
-| `MaxZones` | lower if climbs stall |
+| `ShowVisuals` | `false` if you only want damage logic |
 
 ## Config
 
@@ -59,44 +59,45 @@ Edit `BepInEx/config/com.thefloorislava.whiteknuckle.cfg` with the game **closed
 | `MaxHealth` | Maximum heat resistance (lava buffer before player HP) |
 | `LavaDamagePerSecond` | Damage per second on hot lava (heat first, then HP) |
 | `HealthRegenPerSecond` | Heat resistance regen per second after delay |
-| `HealthRegenDelay` | Seconds without lava damage before HP regen |
+| `HealthRegenDelay` | Seconds without lava damage before heat regen |
 | `GripRegenPerSecond` | Hand stamina regen per second on lava |
 
-### Lava visuals and placement
+### Lava visuals
 
 | Key | What it does |
 |-----|----------------|
 | `ShowVisuals` | Show or hide lava meshes |
-| `VisualScale` | Patch size multiplier |
-| `DensityMin` | How much floor is bare vs covered (0 = full, 1 = almost none) |
+| `LavaTranslucency` | See-through amount (0 = opaque, higher = more transparent) |
+| `TextureWorldScale` | Meters per full texture tile (higher = larger pattern) |
 | `MaxTiltDegrees` | Max floor slope that still gets lava |
 | `TouchDistance` | Horizontal leniency for standing on lava |
-| `Spacing` | Distance between zone centers |
-| `MaxZones` | Max lava zones at once |
-| `WorldScanInterval` | Seconds between geometry scans |
+| `LavaDrips` | Enable baked drip / hang skirts on pool rims |
+| `RenderDistance` | How far overlays stay visible |
+| `SurfaceGridStep` | Bake sample density (smaller = denser, costlier) |
 
 ### Fanning
 
 | Key | What it does |
 |-----|----------------|
-| `Enabled` | Turn fanning on/off |
-| `ActivationCycles` | Warmup cycles before cooling |
-| `CoolPerCycleSingleHand` / `CoolPerCycleBothHands` | Heat removed per cycle |
-| `SpotRadius` | Radius of a cooled spot |
-| `HeatRecoveryDelay` / `HeatRecoveryTime` | When and how fast spots reheat |
+| `FanningEnabled` | Turn fanning on or off |
+| `ActivationCycles` | Warmup cycles before cooling starts |
+| `CoolPerCycleSingle` / `CoolPerCycleBoth` | Cool amount per fan cycle |
+| `SpotRadius` | Size of a cooled spot |
+| `HeatRecoveryDelay` / `HeatRecoveryTime` | How long spots stay cool |
 
-### Debug
+### Debug / autotest (advanced)
 
 | Key | What it does |
 |-----|----------------|
-| `LogStatus` | Write lava/fan state to `BepInEx/LogOutput.log` every second |
+| `RunTrace` | Write bake diagnostics to `BepInEx/TheFloorIsLava-runtrace.txt` |
+| `ColorizeSurfaces` | Tint classified surfaces for coverage debugging |
+| `AutoScore` / `AutoTest` | Automated coverage scoring (dev use) |
+| `TuneHotkeys` | Numpad lip/drip live tuning (hold Alt for HUD) |
 
-## Easter egg hint
+Legacy keys such as `MaxZones` / `WorldScanInterval` may still appear in the config file from older builds; the live path uses per-level overlay baking, not a zone grid.
 
-> *Bow to the glow. Grip the rail with both hands as if your life depended on it — hold steady.*
+## Troubleshooting
 
-## Screenshots
-
-![Lava on the floor](screenshots/01.png)
-![Extra health bar](screenshots/02.png)
-![Fanning a cooled spot](screenshots/03.png)
+- **No lava after a room loads:** wait a second for deferred bake; check the log for `Lava overlay:` lines. Enable `RunTrace` if you need detail.
+- **Black / invisible lava:** restart so materials and textures reload; confirm `ShowVisuals` is true.
+- **Old zone polka-dots:** you are on a pre-1.16 DLL — replace with the current `TheFloorIsLava.dll`.

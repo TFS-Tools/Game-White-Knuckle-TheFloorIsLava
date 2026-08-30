@@ -162,12 +162,45 @@ internal static class GameRefs
 
     private static MenuManager? _menuManager;
 
+    /// <summary>
+    /// True while the title <see cref="MenuManager"/> shell is up and no mod run is active.
+    /// Does NOT use <see cref="IsInGame"/> — the menu nest often has a local player, which
+    /// would make IsInGame true and incorrectly skip menu decoration.
+    /// </summary>
+    public static bool IsMenuShellActive()
+    {
+        try
+        {
+            if (ModState.RunActive)
+                return false;
+            if (_menuManager == null)
+                _menuManager = UnityEngine.Object.FindObjectOfType<MenuManager>();
+            if (_menuManager == null)
+                return false;
+            if (!_menuManager.gameObject.activeInHierarchy)
+            {
+                _menuManager = null;
+                return false;
+            }
+            return true;
+        }
+        catch
+        {
+            _menuManager = null;
+            return false;
+        }
+    }
+
     /// <summary>True while the title screen <see cref="MenuManager"/> is active and no run is in progress.</summary>
     public static bool IsOnMainMenu()
     {
         try
         {
-            // MenuManager often stays loaded during runs — IsInGame is the reliable split.
+            // Prefer menu-shell check — player may exist in the menu nest.
+            if (IsMenuShellActive())
+                return true;
+
+            // Fallback: classic split when menu manager is gone but we're not in a run.
             if (IsInGame())
             {
                 _menuManager = null;

@@ -87,6 +87,103 @@ internal static class GameStateChangePatch
     }
 }
 
+[HarmonyPatch(typeof(M_Level), nameof(M_Level.OnLevelActivate))]
+internal static class LevelActivatePatch
+{
+    static void Postfix(M_Level __instance)
+    {
+        try
+        {
+            var parent = __instance != null ? __instance.GetParentRoot() : null;
+            RunTrace.Event("HOOK",
+                $"M_Level.OnLevelActivate '{__instance?.name}' runActive={ModState.RunActive} " +
+                $"parentRoot='{parent?.name}' parentPos={Fmt(parent)}");
+            Plugin.Instance?.OnLevelActivated(__instance!);
+        }
+        catch (Exception e) { Plugin.LogInfo($"LevelActivatePatch: {e.Message}"); }
+    }
+
+    static string Fmt(Transform? t) =>
+        t == null ? "null" : $"({t.position.x:F1},{t.position.y:F1},{t.position.z:F1})";
+}
+
+[HarmonyPatch(typeof(WorldLoader.LevelInfo), nameof(WorldLoader.LevelInfo.DestroyLevelObject))]
+internal static class LevelDestroyPatch
+{
+    static void Prefix(WorldLoader.LevelInfo __instance)
+    {
+        try
+        {
+            var level = __instance?.GetLevel();
+            RunTrace.Event("HOOK", $"LevelInfo.DestroyLevelObject level='{level?.name}' loaded={__instance?.loaded}");
+            if (level != null)
+                Plugin.Instance?.OnLevelRemoved(level);
+        }
+        catch (Exception e) { Plugin.LogInfo($"LevelDestroyPatch: {e.Message}"); }
+    }
+}
+
+[HarmonyPatch(typeof(WorldLoader), "SetCurrentLevel")]
+internal static class WorldSetCurrentLevelPatch
+{
+    static void Postfix(M_Level level)
+    {
+        try
+        {
+            RunTrace.Event("HOOK", $"WorldLoader.SetCurrentLevel '{level?.name}'");
+        }
+        catch (Exception e) { Plugin.LogInfo($"WorldSetCurrentLevelPatch: {e.Message}"); }
+    }
+}
+
+[HarmonyPatch(typeof(WorldLoader), "LoadUnload")]
+internal static class WorldLoadUnloadPatch
+{
+    static void Postfix(float playerHeight, bool force)
+    {
+        try
+        {
+            if (!ModState.RunActive)
+                return;
+            var wl = WorldLoader.instance;
+            var cur = wl != null ? wl.GetCurrentLevel() : null;
+            var level = cur?.GetLevel();
+            RunTrace.Detail("HOOK",
+                $"WorldLoader.LoadUnload h={playerHeight:F1} force={force} current='{level?.name}'");
+        }
+        catch (Exception e) { Plugin.LogInfo($"WorldLoadUnloadPatch: {e.Message}"); }
+    }
+}
+
+[HarmonyPatch(typeof(M_Level), nameof(M_Level.CycleColliders))]
+internal static class LevelCycleCollidersPatch
+{
+    static void Postfix(M_Level __instance)
+    {
+        try
+        {
+            if (!ModState.RunActive)
+                return;
+            RunTrace.Detail("HOOK", $"M_Level.CycleColliders '{__instance?.name}'");
+            // Colliders may have just been enabled — re-queue bake.
+            if (__instance != null)
+                Plugin.Instance?.OnLevelActivated(__instance);
+        }
+        catch (Exception e) { Plugin.LogInfo($"LevelCycleCollidersPatch: {e.Message}"); }
+    }
+}
+
+[HarmonyPatch(typeof(WorldLoader), nameof(WorldLoader.UnloadPreviousLevels))]
+internal static class WorldUnloadPreviousPatch
+{
+    static void Prefix(int offset)
+    {
+        try { RunTrace.Event("HOOK", $"WorldLoader.UnloadPreviousLevels offset={offset}"); }
+        catch (Exception e) { Plugin.LogInfo($"WorldUnloadPreviousPatch: {e.Message}"); }
+    }
+}
+
+/// <summary>Backup hook: queue M_Level when handholds stamp a spawned tile; also kick run start.</summary>
 [HarmonyPatch(typeof(HandholdManager), nameof(HandholdManager.LoadHandholds))]
 internal static class RoomLoadedPatch
 {
@@ -94,16 +191,30 @@ internal static class RoomLoadedPatch
     {
         try
         {
-            if (GameRefs.IsLoading())
-                return;
-
             Plugin.Instance?.OnRoomGeometryLoaded(__0);
+
+            if (__0 != null)
+            {
+                var level = __0.GetComponent<M_Level>() ?? __0.GetComponentInParent<M_Level>();
+                if (level != null)
+                {
+                    RunTrace.Detail("HOOK", $"LoadHandholds root='{__0.name}' → M_Level '{level.name}'");
+                    Plugin.Instance?.OnLevelActivated(level);
+                }
+                else
+                {
+                    RunTrace.Detail("HOOK", $"LoadHandholds root='{__0.name}' (no M_Level on root/parent)");
+                }
+            }
 
             if (ModState.RunActive)
             {
                 Plugin.Instance?.NotifyRoomLoaded();
                 return;
             }
+
+            if (GameRefs.IsLoading())
+                return;
 
             if (!GameRefs.IsOnMainMenu())
                 Plugin.Instance?.TryStartRun();

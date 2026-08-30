@@ -15,7 +15,7 @@ public sealed class Plugin : BaseUnityPlugin
 {
     public const string Id = "com.thefloorislava.whiteknuckle";
     public const string Name = "The Floor Is Lava";
-    public const string Version = "1.15.50";
+    public const string Version = "1.29.13";
 
     public static Plugin? Instance { get; private set; }
     private static ManualLogSource Log => Instance!.Logger;
@@ -29,6 +29,8 @@ public sealed class Plugin : BaseUnityPlugin
     private FanningSystem? _fan;
     private MainMenuDecorator? _menu;
     private Harmony? _harmony;
+    private AutoRunner? _auto;
+    private LipTune? _lipTune;
 
     private float _offLavaTimer;
     private float _statusTimer;
@@ -36,6 +38,7 @@ public sealed class Plugin : BaseUnityPlugin
     private float _healthDamageTickTimer;
     private float _heartDisplayMax;
     private bool _onLava;
+    private bool _subscribedWorldLoader;
 
     private void Awake()
     {
@@ -48,10 +51,33 @@ public sealed class Plugin : BaseUnityPlugin
         _egg = new EasterEgg(_cfg);
         _fan = new FanningSystem(_cfg);
         _menu = new MainMenuDecorator(_cfg);
+        _auto = new AutoRunner(_cfg, _lava!);
+        _lipTune = new LipTune(_cfg);
         _harmony = new Harmony(Id);
         HarmonySetup.Apply(_harmony);
         GameRefs.LogReflectionStatus();
-        LogInfo($"{Name} v{Version}");
+        RunTrace.SetEnabled(_cfg.RunTraceEnabled.Value);
+        if (_cfg.RunTraceEnabled.Value)
+            RunTrace.EnsureOpen();
+        if (_cfg.AutoScore.Value)
+        {
+            CoverageProbe.ResetSession();
+            LogInfo($"AutoScore ON → BepInEx/TheFloorIsLava-autoscore-summary.txt");
+        }
+        if (_cfg.AutoTest.Value)
+            LogInfo("AutoTest ON → synthetic lab + boot gamemode + probe (will quit when done)");
+        LavaTexture.MetersPerTile = Mathf.Clamp(_cfg.TextureWorldScale.Value, 16f, 256f);
+        LavaTexture.BaseAlpha = 1f - Mathf.Clamp01(_cfg.LavaTranslucency.Value);
+        LavaTexture.ForceReload();
+        LavaMaterials.Reload();
+        LogInfo($"{Name} v{Version} (magma {LavaTexture.MetersPerTile:F0}m/tile, alpha={LavaTexture.BaseAlpha:F2}, mesh UVs)");
+        if (_cfg.LipTuneHotkeys.Value)
+        {
+            LogInfo("LipTune: F5–F12 (+ Alt+F5–F9). Hold Alt for HUD. Home=rebake.");
+            _lipTune!.ShowHelp();
+        }
+        if (_cfg.RunTraceEnabled.Value)
+            LogInfo($"Run trace file: {RunTrace.Path}");
     }
 
     private void OnDestroy()
@@ -64,7 +90,7 @@ public sealed class Plugin : BaseUnityPlugin
 
     public void OnRoomGeometryLoaded(GameObject levelRoot)
     {
-        if (!GameRefs.IsOnMainMenu())
+        if (!GameRefs.IsMenuShellActive() && !GameRefs.IsOnMainMenu())
             return;
         try { _menu?.OnGeometryLoaded(levelRoot); }
         catch (Exception e) { LogInfo($"OnRoomGeometryLoaded: {e.GetType().Name}: {e.Message}"); }
@@ -87,15 +113,35 @@ public sealed class Plugin : BaseUnityPlugin
         }
     }
 
+    public void OnLevelActivated(M_Level level)
+    {
+        if (level == null)
+            return;
+        // Do not require RunActive — levels often activate during load before StartRun.
+        try
+        {
+            RunTrace.Event("HOOK", $"OnLevelActivated '{level.name}' runActive={ModState.RunActive}");
+            _lava!.OnLevelActivated(level);
+        }
+        catch (Exception e) { LogInfo($"OnLevelActivated: {e.GetType().Name}: {e.Message}"); }
+    }
+
+    public void OnLevelRemoved(M_Level level)
+    {
+        if (level == null)
+            return;
+        try
+        {
+            RunTrace.Event("HOOK", $"OnLevelRemoved '{level.name}'");
+            _lava?.OnLevelRemoved(level);
+        }
+        catch (Exception e) { LogInfo($"OnLevelRemoved: {e.GetType().Name}: {e.Message}"); }
+    }
+
     public void NotifyRoomLoaded()
     {
         if (!ModState.RunActive)
             return;
-        var p = GameRefs.Player();
-        if (p == null)
-            return;
-        LogInfo("Room loaded — forcing lava scan.");
-        _lava!.ForceScan(p);
         MassBanisher.OnRoomLoaded(this);
     }
 
@@ -106,10 +152,28 @@ public sealed class Plugin : BaseUnityPlugin
         {
             LogInfo($"Update error: {e.GetType().Name}: {e.Message}");
         }
+
+        try { _lipTune?.Tick(_lava, _menu); }
+        catch (Exception e)
+        {
+            LogInfo($"LipTune: {e.GetType().Name}: {e.Message}");
+        }
+    }
+
+    private void OnGUI()
+    {
+        try { _lipTune?.OnGUI(); }
+        catch
+        {
+            // ignore overlay draw errors
+        }
     }
 
     private void Tick()
     {
+        try { _auto?.Tick(Time.deltaTime); }
+        catch (Exception e) { LogInfo($"AutoTest tick: {e.GetType().Name}: {e.Message}"); }
+
         if (ModState.RunActive && ShouldStopRun())
             StopRun();
 
@@ -149,7 +213,7 @@ public sealed class Plugin : BaseUnityPlugin
 
         var eggBlocksLavaDamage = _cfg.EasterEggEnabled.Value && _egg != null && _egg.BlocksLavaDamage;
 
-        _lava!.TickWorldScan(player, Time.deltaTime);
+        _lava!.Tick(player, Time.deltaTime);
 
         if (_egg != null && _egg.Animating)
         {
@@ -308,10 +372,13 @@ public sealed class Plugin : BaseUnityPlugin
         _healthDamageTickTimer = 0f;
         _heartDisplayMax = 0f;
         _heat!.Reset(_cfg!.MaxHealth.Value);
-        _lava!.Clear();
+        // Keep queued activates from load; only wipe previous overlays.
+        _lava!.ClearOverlaysOnly();
         try { _lava.ExcludeStartingFloor(player); }
         catch (Exception e) { LogInfo($"ExcludeStartingFloor: {e.Message}"); }
-        _lava.ForceScan(player);
+        try { _lava.BakeLoadedLevels(); }
+        catch (Exception e) { LogInfo($"BakeLoadedLevels: {e.Message}"); }
+        SubscribeWorldLoader();
         _egg?.Reset();
         _fan?.Reset();
         RefreshHeartDisplayMax(player);
@@ -319,7 +386,12 @@ public sealed class Plugin : BaseUnityPlugin
         try { _ui!.Show(player, _heat.Current, _heat.Max, showHeatBar: true, _heartDisplayMax); }
         catch (Exception e) { LogInfo($"UI Show: {e.Message}"); }
         MassBanisher.OnRunStarted(this);
+        RunTrace.Event("RUN",
+            $"started scene={player.gameObject.scene.name} heat={_heat.Current:F0} " +
+            $"hp={GameRefs.GetPlayerHealth(player):F0}/{_heartDisplayMax:F0}");
         LogInfo($"Run started ({player.gameObject.scene.name}) heat={_heat.Current:F0} hp={GameRefs.GetPlayerHealth(player):F0}/{_heartDisplayMax:F0}");
+        if (_cfg.RunTraceEnabled.Value)
+            LogInfo($"Run trace writing to: {RunTrace.Path}");
     }
 
     public void StopRun()
@@ -341,10 +413,13 @@ public sealed class Plugin : BaseUnityPlugin
         _heartDisplayMax = 0f;
         _heat?.Reset(_cfg!.MaxHealth.Value);
         _lava?.Clear();
+        UnsubscribeWorldLoader();
         _egg?.Reset();
         _fan?.Reset();
         _ui?.Hide();
         MassBanisher.OnRunStopped();
+        RunTrace.Event("RUN", "stopped");
+        RunTrace.Close("run stopped");
         LogInfo("Run stopped — UI hidden, lava cleared.");
     }
 
@@ -373,6 +448,45 @@ public sealed class Plugin : BaseUnityPlugin
         var hp = GameRefs.GetPlayerHealth(player);
         var max = GameRefs.GetPlayerMaxHealth(player);
         _heartDisplayMax = Mathf.Max(_heartDisplayMax, max, hp);
+    }
+
+    private void SubscribeWorldLoader()
+    {
+        if (_subscribedWorldLoader)
+            return;
+        try
+        {
+            WorldLoader.onLevelActivate += OnWorldLevelActivate;
+            _subscribedWorldLoader = true;
+            LogInfo("Subscribed to WorldLoader.onLevelActivate.");
+        }
+        catch (Exception e)
+        {
+            LogInfo($"SubscribeWorldLoader: {e.GetType().Name}: {e.Message}");
+        }
+    }
+
+    private void UnsubscribeWorldLoader()
+    {
+        if (!_subscribedWorldLoader)
+            return;
+        try { WorldLoader.onLevelActivate -= OnWorldLevelActivate; }
+        catch { /* ignore */ }
+        _subscribedWorldLoader = false;
+    }
+
+    private void OnWorldLevelActivate(WorldLoader.LevelInfo info)
+    {
+        try
+        {
+            var level = info?.GetLevel();
+            if (level != null)
+                OnLevelActivated(level);
+        }
+        catch (Exception e)
+        {
+            LogInfo($"OnWorldLevelActivate: {e.GetType().Name}: {e.Message}");
+        }
     }
 
     public static void LogInfo(string msg) => Log?.LogInfo(msg);

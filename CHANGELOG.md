@@ -5,6 +5,530 @@ All notable changes to **The Floor Is Lava** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.29.13] - 2026-08-30
+
+### Fixed
+
+- Thick named box floors classified as ThickBoxVolume bake through the ray path again.
+- Morph soften/prune that wiped thin decks retries from raw ray hits.
+- Flat-bounds fallback for any named floor deck when rays miss (not only transitions).
+
+## [1.29.12] - 2026-08-30
+
+### Changed
+
+- Hang skirts use the same magma tint as the floor deck and share glow.
+- Hangs drop under the rim before shelving out so ledges read as one surface with the pool.
+
+## [1.29.11] - 2026-08-30
+
+### Changed
+
+- Unified opacity: floors and ledges at **5%** transparency via LavaTranslucency = 0.05.
+- Cleared stacked alphas (texture, tip fades, edge fades) so translucency is driven by one setting.
+
+## [1.29.10] - 2026-08-30
+
+### Changed
+
+- Floors and ledges at **10%** transparency (LavaTranslucency = 0.10) driving texture/material alpha.
+
+## [1.29.9] - 2026-08-30
+
+### Changed
+
+- Kept denser shaft sampling (96) that helped zigzag floors.
+- Restored prior rim seating and drip shelf behavior.
+
+## [1.29.8] - 2026-08-30
+
+### Changed
+
+- Shaft/room decks use denser sampling (96 vs 48).
+- Deck verts stay on grid + chamfer outer stair corners (no axis edge-snap).
+- Baked hangs drop down first, then shelf out — top-down outline stays on the floor edge.
+
+## [1.29.7] - 2026-08-30
+
+### Changed
+
+- Reverted FillStairCorners; skirts remain on pre-curtain inverse-droplet lobes.
+
+## [1.29.6] - 2026-08-30
+
+### Fixed
+
+- FillStairCorners after MorphClose completes 2×2 sample cells with exactly 3 hits (zigzag pool edges from single-diagonal tris).
+
+## [1.29.5] - 2026-08-30
+
+### Changed
+
+- Intermediate rim/lip experiments toward smoother pool outlines (superseded by 1.29.6–1.29.7).
+
+## [1.29.4] - 2026-08-30
+
+### Fixed
+
+- Removed per-pool Y offset; glow nearly coplanar again.
+- Rim positions smoothed so sample-grid stairs do not read as teeth.
+
+## [1.29.3] - 2026-08-30
+
+### Fixed
+
+- Outward shelf capped (~6 cm) so hangs drop under the rim instead of past the deck.
+- Lobes seated slightly inward; OutRadius/Seam config defaults reset small.
+
+## [1.29.2] - 2026-08-30
+
+### Fixed
+
+- ZWrite off again (keeps translucency, no flicker with double-sided drips).
+- Removed duplicate opposite-wound drip tris.
+- Glow only on the flat deck (not drip skirts) to avoid stacked additive glow.
+
+## [1.29.1] - 2026-08-30
+
+### Fixed
+
+- Transparency/depth-write tuning; AutoTest PASS (synthetic 6/6, campaign ~75% cover on Endless Underworks sample).
+
+## [1.29.0] - 2026-08-30
+
+### Changed
+
+- Denser drip lobes, secondary side drips, longer needles, sharper plump→tip shape; hangs clamp so they do not stab through floors below.
+- Crust/glow depth-write while alpha-blended so overlapping ledges occlude instead of double-tinting.
+- Tiny per-pool Y bias to cut coplanar z-fight.
+
+## [1.28.1] - 2026-08-30
+
+### Fixed
+
+- Deck seating uses EdgePush again; DeckInset lowered (~0.5 → 0.04) with small outward push.
+- Removed extra erode that was shrinking coverage.
+
+## [1.28.0] - 2026-08-30
+
+### Fixed
+
+- Overhang flare past thin beams: MorphClose no longer fills open air between beams; deck inset stronger; outward shelf hard-capped.
+
+### Changed
+
+- Lip tune hotkeys moved to **numpad** (KP1–9 tune, KP0 rebake, KPEnter reset; hold Alt for HUD/secondary).
+- [LavaLips] + drip settings reset to safer defaults in shipped config.
+
+## [1.27.0] - 2026-08-29
+
+### Changed
+
+- Hangs are **inverse droplets**: thick cooled mass at the ledge, plump lobes tapering to needle tips with alpha fade.
+- Length/width vary along each rim (short blobs + occasional long drips).
+
+## [1.26.0] - 2026-08-29
+
+### Changed
+
+- Curved curtains → smeared blobs: short outward shelf, then straight **90°** drop under the floor.
+- Noise varies hang length along every rim.
+- Separate drip spawn path default off (baked hangs replace it).
+
+## [1.25.0] - 2026-08-29
+
+### Changed
+
+- Hangover is part of the lava floor mesh itself (same verts/UVs/material); separate lip objects removed from the default path.
+- LipBakeIntoFloor path; F6/F7 still tune out/down.
+
+## [1.24.6] - 2026-08-29
+
+### Fixed
+
+- Deck seats ~5 cm inside the platform edge (no outward push); slightly lower lift so pools do not stand over the ledge.
+
+## [1.24.5] - 2026-08-29
+
+### Fixed
+
+- Curtains forced to hang away from lava center and downward (fixes upward “climbing” lips from the pit).
+
+## [1.24.4] - 2026-08-29
+
+### Fixed
+
+- Curtains always drop in world Y; outward facing corrected so they hang off the ledge.
+
+## [1.24.3] - 2026-08-29
+
+### Fixed
+
+- Lip merge only snaps verts that already touch, then bridges open ends; falls back to per-deck rims if merge yields nothing.
+
+## [1.24.2] - 2026-08-29
+
+### Changed
+
+- Neighbor lip merge via welded deck-boundary edges + bridge distance (default 0.7 m) instead of XZ stamp masks.
+
+## [1.24.1] - 2026-08-29
+
+### Added
+
+- Neighbor floor lip merge in the same height band (one silhouette curtain); Alt+F10/F11/F12 tune merge.
+
+## [1.24.0] - 2026-08-29
+
+### Added
+
+- Live lip tuning HUD (hold Alt): F5–F11 adjust seam, out/down radius, deck inset, edge push, Y offset; Home rebakes.
+
+## [1.23.6] - 2026-08-29
+
+### Fixed
+
+- Lips root on the same snapped rim as the lava deck (14 cm underlap) so curtain meets the floor with no air gap.
+
+## [1.23.5] - 2026-08-29
+
+### Fixed
+
+- Lip profile starts ~10 cm back under the deck; tighter deck inset (~4 cm) to seal rim air gaps.
+
+## [1.23.4] - 2026-08-28
+
+### Fixed
+
+- AutoTest finishes on death/run-end (no stall); climb phase uses unscaled time.
+- Coverage probe only counts hits under the level host (Intro 100% again).
+- Wall-leak scoring ignores stacked silo pollution.
+
+## [1.23.0] - 2026-08-28
+
+### Changed
+
+- Lips are one continuous curtain per pool silhouette (outline polylines → single extruded strip).
+- Round sharp turns so corners connect; tall hang kept, outward reach capped.
+- AutoTest verified: synthetic 6/6 floors, 0 wall leaks.
+
+## [1.22.9] - 2026-08-28
+
+### Changed
+
+- Tall hang height kept; outward reach capped (~18–26 cm); rounded corner fillets bridge neighboring lip edges.
+
+## [1.22.8] - 2026-08-28
+
+### Changed
+
+- Ledge hangover height doubled (~36–52 cm).
+
+## [1.22.7] - 2026-08-28
+
+### Fixed
+
+- Lips are a separate mesh with no glow (glow was double-drawing X patterns).
+- Flat deck pulled inward instead of shifting lip ribbons; lips on axis-aligned edge segments only.
+
+## [1.22.6] - 2026-08-28
+
+### Fixed
+
+- Lips are one continuous ribbon per silhouette edge (no crossed per-cell lip cards).
+
+## [1.22.5] - 2026-08-28
+
+### Changed
+
+- Hangover much shorter, rooted inside the pool (~8–14 cm); smaller seal bias at the collider lip.
+
+## [1.22.4] - 2026-08-28
+
+### Fixed
+
+- Rim verts walk outward on the host collider until the top ends before seating the curved hangover.
+
+## [1.22.3] - 2026-08-28
+
+### Fixed
+
+- Removed rim inset that pulled lava off the ledge; curved lip length ~2× (~0.28–0.56 m).
+
+## [1.22.2] - 2026-08-28
+
+### Changed
+
+- Flat overhang apron replaced by quarter-circle lip wrapping out and down over the ledge.
+- Drips 2× taller and 3× wider.
+
+## [1.22.1] - 2026-08-28
+
+### Fixed
+
+- Edge alpha fades to 0 at the rim; soft transparent apron + chamfer for rounder outlines.
+- Drip placement loosened; ribbons more visible; logs drip spawn counts.
+
+## [1.22.0] - 2026-08-28
+
+### Added
+
+- Rounder pools: morphological close, rim verts pulled inward, rounded-rect fade on box/flat pads.
+- Rare visual drips (up to 2 per pool, corners preferred); toggle with LavaDrips.
+
+## [1.21.6] - 2026-08-28
+
+### Changed
+
+- UV crawl at 25% of prior speed; crust dims when glow peaks (and brightens when glow fades).
+
+## [1.21.5] - 2026-08-28
+
+### Fixed
+
+- UV drift applied on meshes (Sprites/Default ignored material offset).
+- Additive glow layer restored with pulse; softer edge fade + denser floor sampling.
+
+## [1.21.4] - 2026-08-28
+
+### Changed
+
+- Transparency 15% (alpha 0.85); slow UV drift + warm brightness pulse.
+
+## [1.21.3] - 2026-08-28
+
+### Changed
+
+- Locked texture at **40 m/tile**; removed F7/F8 size HUD.
+
+## [1.21.2] - 2026-08-28
+
+### Added
+
+- Top-left HUD Lava size: XXm/tile; F7/F8 adjust live (16–256 m). Later removed in 1.21.3.
+
+## [1.21.1] - 2026-08-28
+
+### Changed
+
+- Texture tile size **48 m** (half of 96).
+
+## [1.21.0] - 2026-08-28
+
+### Fixed
+
+- UV scale baked into mesh as meters per texture tile (Sprites/Default ignored material tiling).
+- New seamless map from periodic noise + photo color palette (no photo wrap seams).
+
+## [1.20.9] - 2026-08-27
+
+### Changed
+
+- TextureWorldScale default **0.014** (larger in-world pattern).
+
+## [1.20.8] - 2026-08-27
+
+### Changed
+
+- Texture back to **4096²**; world UV scale **0.032**.
+
+## [1.20.7] - 2026-08-27
+
+### Changed
+
+- Transparent alpha-blend via Sprites/Default; glow layer removed for see-through.
+- Darker midtones; only seamless istock map remains (F8 cycling removed).
+- Soft vertex-alpha fade at pool edges.
+
+## [1.20.6] - 2026-08-27
+
+### Changed
+
+- Midtones/crust ~10% darker; overlay **30%** transparent (alpha 0.70).
+
+## [1.20.5] - 2026-08-27
+
+### Changed
+
+- **1536²** seamless bake of the istock image; world scale **0.07**.
+
+## [1.20.4] - 2026-08-27
+
+### Changed
+
+- Texture #1 replaced with **1024²** seamless procedural magma swirl; world UV scale **0.09**.
+
+## [1.20.3] - 2026-08-27
+
+### Fixed
+
+- Force Unlit shaders + soft additive glow (Legacy Diffuse + emission-off looked black).
+- F7/F8 (or [/]) cycle photo albedos.
+
+## [1.20.2] - 2026-08-27
+
+### Added
+
+- Five photo magma albedos with F8 cycling for look selection.
+
+## [1.20.1] - 2026-08-27
+
+### Fixed
+
+- Main menu lava no longer cleared when player exists in the nest (MenuManager shell detection).
+- Material borrows a real URP/world shader from scene renderers (was falling back to Sprites/Default).
+
+## [1.20.0] - 2026-08-27
+
+### Added
+
+- Main menu uses the same HybridDeck bake as runs (retries for late menu colliders).
+- Procedural crust plates + bright crack magma texture; slow UV drift + soft emission pulse.
+
+## [1.19.4] - 2026-08-27
+
+### Fixed
+
+- Wait until more room colliders are active before committing a bake; rebake when more geo turns on.
+- Transition pads paint as full flat decks; hollow ring interiors filled; FlatBounds for missed platforms/tracks.
+- Skip spinning Spin_* struts.
+
+## [1.19.3] - 2026-08-27
+
+### Changed
+
+- Hybrid deck rays for normal platforms; multi-slice rays on thick named decks; FlatBounds for thin transition pads.
+- One rebake after colliders finish enabling. Best AutoTest coverage of the 1.19 line.
+
+## [1.19.2] - 2026-08-26
+
+### Changed
+
+- Coverage scoring and bake timing refinements toward HybridDeck (continued in 1.19.3).
+
+## [1.19.1] - 2026-08-26
+
+### Changed
+
+- Deck classification / wall-reject tuning between 1.19.0 and HybridDeck.
+
+## [1.19.0] - 2026-08-26
+
+### Added
+
+- AutoScore / coverage-driven bake iteration loop; hybrid deck experiments begin.
+
+## [1.18.3] - 2026-08-26
+
+### Added
+
+- AutoTest: synthetic floor/wall fixtures, teleport through levels, grid-probe coverage, write verdict, optional quit.
+
+## [1.18.1] - 2026-08-26
+
+### Changed
+
+- Hybrid wall/floor classifier shipped: reject real walls by name / extreme slabs / skinny pipe risers; still paint platforms, sections, struts, vents, bridges.
+- Height-band filtering so tall meshes do not coat walls; bake logs [SCORE] lines.
+- 	ools/score_coverage.py helper.
+
+## [1.18.0] - 2026-08-26
+
+### Changed
+
+- Coverage A/B experiments (strict walls vs hybrid vs deck-only); hybrid chosen as winner for 1.18.1.
+
+## [1.17.2] - 2026-08-26
+
+### Fixed
+
+- Commit bake when anything built; skip only true exterior/LOD husks.
+- Denser rays + hole fill on platforms/sections/bridges; flat-bounds fallback when rays miss.
+
+## [1.17.1] - 2026-08-26
+
+### Fixed
+
+- Locked projection: sample tops with Collider.Raycast, store verts in overlay-root local space (no host parenting drift).
+- Inactive levels no longer treated as permanently empty — retries finish after CycleColliders.
+
+## [1.17.0] - 2026-08-26
+
+### Changed
+
+- Lava is a **clone of the game’s own meshes** (MeshFilter / MeshCollider) with lava material and tiny world-up lift.
+- URP alpha-clip material recipe that actually renders in White Knuckle.
+- Classify-colorize off by default.
+
+## [1.16.9] - 2026-08-26
+
+### Fixed
+
+- Colorize and lava pinned to level overlay root in world space at bake time (no longer ride moving proxies).
+
+## [1.16.8] - 2026-08-26
+
+### Added
+
+- Debug.ColorizeSurfaces solid tints per bake path for assembly diagnosis (amber/red/green/etc.).
+
+## [1.16.7] - 2026-08-26
+
+### Fixed
+
+- Removed full-mesh shared overlays (no wall/underside paint); tops only via FilteredFaces or denser RaySampled with grate hole-fill.
+
+## [1.16.6] - 2026-08-26
+
+### Fixed
+
+- Platforms/grates/openings/struts use PlatformSharedLocal full mesh; sparse ray samples fall back to shared mesh.
+- Vent grates exempt from small-ledge reject.
+
+## [1.16.5] - 2026-08-26
+
+### Added
+
+- Sharper runtrace diagnostics: [COVER] / [HIT] / [MISS] with reason codes; pipe tube build fix.
+
+## [1.16.4] - 2026-08-26
+
+### Fixed
+
+- Thick-volume reject applies to boxes only; tall hulls face-extract only; overlay tilt floor 35°; denser ray sampling.
+
+## [1.16.3] - 2026-08-26
+
+### Fixed
+
+- Skip zero-bound / inactive colliders; premature bakes marked NOT READY and retried (~12s).
+- Only queue nearby loaded levels at run start; ignore handhold/door/decal/trigger names.
+
+## [1.16.2] - 2026-08-26
+
+### Added
+
+- Run trace file (BepInEx/TheFloorIsLava-runtrace.txt) with per-collider bake lines and extra level-load hooks.
+
+### Fixed
+
+- Ray-sampled visual path improvements for early overlay meshes.
+
+## [1.16.1] - 2026-08-26
+
+### Fixed
+
+- Deferred bake with retries after activate; classify disabled colliders for visuals.
+- WorldLoader.onLevelActivate subscription; cleanup via LevelInfo.DestroyLevelObject.
+- Keep pending across run start; search/parent under parentRoot.
+
+## [1.16.0] - 2026-08-26
+
+### Changed
+
+- **Overlay lava rewrite**: per-M_Level mesh overlays + feet-ray damage. Zone/grid bake and world-scan placement removed from the live path.
+- Replaces the 1.15.x collider-top / zone approach with deferred level-activate baking.
+
 ## [1.15.50] - 2026-08-25
 
 ### Changed

@@ -1,4 +1,4 @@
-# Thunderstore upload (v1.15.50)
+# Thunderstore upload (v1.29.13)
 
 1. Build: `dotnet build TheFloorIsLava/TheFloorIsLava.csproj -c Release`
 2. Copy into staging:

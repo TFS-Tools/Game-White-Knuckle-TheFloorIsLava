@@ -2,5 +2,12 @@ Directory.Build.props.user
 .local-backup/
 TheFloorIsLava/bin/
 TheFloorIsLava/obj/
+TheFloorIsLava/Lava/_backup/
+TheFloorIsLava/Lava/_backup_pre_overlay/
 tools/ApiDump/bin/
 tools/ApiDump/obj/
+tools/ApiDump/_tmpdump/
+tools/ApiDump/_LevelProbe/
+tools/ApiDump/_probe_level.csx
+_version_notes.txt
+release/TheFloorIsLava/

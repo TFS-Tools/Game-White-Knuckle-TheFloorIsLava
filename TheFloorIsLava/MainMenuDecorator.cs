@@ -1,4 +1,4 @@
-// Main-menu background lava (reuses LavaField) and Minecraft-style splash text.
+// Main-menu background lava (same HybridDeck bake as in-run) + splash text.
 
 using TheFloorIsLava.Lava;
 using UnityEngine;
@@ -11,22 +11,29 @@ namespace TheFloorIsLava;
 internal sealed class MainMenuDecorator
 {
     private readonly LavaField _lava;
+    private readonly Config _cfg;
     private readonly MenuSplashText _splash = new();
 
     private bool _active;
     private Vector3 _center;
     private Scene _scene;
     private float _backgroundSearchTimer;
+    private float _retryBakeAt;
+    private int _retryCount;
+    private GameObject? _decoratedRoot;
 
     public MainMenuDecorator(Config cfg)
     {
+        _cfg = cfg;
         _lava = new LavaField(cfg);
-        _lava.SetSkipDrips(true);
     }
+
+    public void RescaleUvs(float fromMeters, float toMeters) =>
+        _lava.RescaleUvs(fromMeters, toMeters);
 
     public void OnGeometryLoaded(GameObject levelRoot)
     {
-        if (!GameRefs.IsOnMainMenu())
+        if (!GameRefs.IsMenuShellActive() && !GameRefs.IsOnMainMenu())
             return;
         if (levelRoot == null)
             return;
@@ -35,18 +42,24 @@ internal sealed class MainMenuDecorator
         if (!_scene.IsValid())
             return;
 
+        LavaMaterials.InvalidateIfSpriteFallback();
+
         _center = ComputeLevelCenter(levelRoot);
         _active = true;
+        _decoratedRoot = levelRoot;
+        _retryCount = 0;
+        _retryBakeAt = Time.unscaledTime + 0.25f;
         _lava.Clear();
-        _lava.SetDripHeightReference(_center.y);
-        _lava.ForceScanAt(_center, _scene);
+        BakeMenuRoot(levelRoot);
         _splash.Show();
-        Plugin.LogInfo($"Menu lava: decorating '{levelRoot.name}' in scene '{_scene.name}' at ({_center.x:F0},{_center.y:F0},{_center.z:F0})");
+        Plugin.LogInfo(
+            $"Menu lava: decorating '{levelRoot.name}' scene='{_scene.name}' " +
+            $"pieces={_lava.Count} at ({_center.x:F0},{_center.y:F0},{_center.z:F0})");
     }
 
     public void Tick(float dt)
     {
-        if (!GameRefs.IsOnMainMenu())
+        if (!GameRefs.IsMenuShellActive() && !GameRefs.IsOnMainMenu())
         {
             Stop();
             return;
@@ -58,7 +71,7 @@ internal sealed class MainMenuDecorator
         if (!_active)
         {
             _backgroundSearchTimer += dt;
-            if (_backgroundSearchTimer >= 0.5f)
+            if (_backgroundSearchTimer >= 0.4f)
             {
                 _backgroundSearchTimer = 0f;
                 TryDecorateExistingBackground();
@@ -66,8 +79,28 @@ internal sealed class MainMenuDecorator
             return;
         }
 
+        LavaMaterials.InvalidateIfSpriteFallback();
         var origin = Camera.main != null ? Camera.main.transform.position : _center;
-        _lava.TickDecorScan(origin, _scene, dt);
+        _lava.TickDecor(origin, dt);
+
+        if (_decoratedRoot != null && _retryCount < 6 && Time.unscaledTime >= _retryBakeAt)
+        {
+            var before = _lava.Count;
+            BakeMenuRoot(_decoratedRoot);
+            _retryCount++;
+            _retryBakeAt = Time.unscaledTime + 0.6f;
+            if (_lava.Count != before)
+                Plugin.LogInfo($"Menu lava: retry #{_retryCount} pieces={_lava.Count}");
+        }
+    }
+
+    public void Rebake()
+    {
+        if (_decoratedRoot == null || !_active)
+            return;
+        _lava.Clear();
+        BakeMenuRoot(_decoratedRoot);
+        Plugin.LogInfo($"LipTune: rebaked menu lava ({_lava.Count} pieces).");
     }
 
     public void Stop()
@@ -77,6 +110,8 @@ internal sealed class MainMenuDecorator
 
         _active = false;
         _backgroundSearchTimer = 0f;
+        _decoratedRoot = null;
+        _retryCount = 0;
         _lava.Clear();
         _splash.Hide();
     }
@@ -87,23 +122,55 @@ internal sealed class MainMenuDecorator
         _splash.Destroy();
     }
 
+    private void BakeMenuRoot(GameObject root)
+    {
+        if (!_cfg.ShowVisuals.Value)
+            return;
+
+        LavaMaterials.InvalidateIfSpriteFallback();
+        _lava.BakeSceneRoot(root);
+        foreach (var level in root.GetComponentsInChildren<M_Level>(true))
+        {
+            if (level != null)
+                _lava.OnLevelActivated(level);
+        }
+    }
+
     private void TryDecorateExistingBackground()
     {
-        var menu = UnityEngine.Object.FindObjectOfType<MenuManager>();
+        var menu = Object.FindObjectOfType<MenuManager>();
         if (menu == null)
             return;
 
+        Transform? pick = null;
         var t = menu.transform;
-        for (var i = t.childCount - 1; i >= 0; i--)
+        for (var i = 0; i < t.childCount; i++)
         {
-            var child = t.GetChild(i).gameObject;
-            if (child.GetComponentInChildren<Collider>(includeInactive: false) == null &&
-                child.GetComponentInChildren<Renderer>(includeInactive: false) == null)
-                continue;
-
-            OnGeometryLoaded(child);
-            return;
+            var child = t.GetChild(i);
+            var n = child.name;
+            if (n.IndexOf("Background", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                n.IndexOf("Nest", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                n.IndexOf("MainMenu", System.StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                pick = child;
+                break;
+            }
         }
+
+        if (pick == null)
+        {
+            for (var i = t.childCount - 1; i >= 0; i--)
+            {
+                var child = t.GetChild(i).gameObject;
+                if (child.GetComponentInChildren<Collider>(includeInactive: true) == null)
+                    continue;
+                pick = child.transform;
+                break;
+            }
+        }
+
+        if (pick != null)
+            OnGeometryLoaded(pick.gameObject);
     }
 
     private static Vector3 ComputeLevelCenter(GameObject root)
