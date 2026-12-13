@@ -15,7 +15,7 @@ public sealed class Plugin : BaseUnityPlugin
 {
     public const string Id = "com.thefloorislava.whiteknuckle";
     public const string Name = "The Floor Is Lava";
-    public const string Version = "1.29.13";
+    public const string Version = "1.30.0";
 
     public static Plugin? Instance { get; private set; }
     private static ManualLogSource Log => Instance!.Logger;
@@ -290,19 +290,13 @@ public sealed class Plugin : BaseUnityPlugin
 
                 _offLavaTimer = 0f;
             }
-            else if (fanCooled)
-            {
-                var coolStrength = 1f - lavaHeat;
-                var dissipation = _cfg.HealthRegen.Value * coolStrength * 3f * Time.deltaTime;
-                if (dissipation > 0.0001f)
-                    _heat!.Dissipate(dissipation);
-                _healthDamageTickTimer = 0f;
-                _offLavaTimer = 0f;
-            }
             else
             {
+                // Hanging or standing on a fanned spot: no heat drain, regen after a short delay.
                 _healthDamageTickTimer = 0f;
-                _offLavaTimer = 0f;
+                _offLavaTimer += Time.deltaTime;
+                if (_offLavaTimer >= _cfg.HealthRegenDelay.Value)
+                    _heat!.Dissipate(_cfg.HealthRegen.Value * Time.deltaTime);
             }
 
             _damageTickTimer += Time.deltaTime;

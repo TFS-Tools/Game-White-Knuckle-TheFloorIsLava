@@ -86,19 +86,20 @@ internal sealed class LavaOverlayRoot : MonoBehaviour
             if (mr == null)
                 continue;
             var name = mr.gameObject.name;
+            if (name.StartsWith("LavaHaze_"))
+            {
+                var haze = LavaMaterials.GetHaze();
+                if (haze != null)
+                    mr.sharedMaterial = haze;
+                mr.enabled = haze != null;
+                continue;
+            }
             if (name.StartsWith("LavaDrip_") || name.StartsWith("LavaLip_"))
             {
-                if (name.StartsWith("LavaDrip_"))
-                {
-                    if (drip != null)
-                        mr.sharedMaterial = drip;
-                    mr.enabled = drip != null;
-                }
-                else if (crust != null)
-                {
-                    mr.sharedMaterial = crust;
-                    mr.enabled = true;
-                }
+                var hang = LavaMaterials.GetHang() ?? drip;
+                if (hang != null)
+                    mr.sharedMaterial = hang;
+                mr.enabled = hang != null;
                 continue;
             }
             var isGlow = name.StartsWith("LavaGlow_");
@@ -120,8 +121,20 @@ internal sealed class LavaOverlayRoot : MonoBehaviour
         }
     }
 
+    public void RememberCoverage(int colliderId, bool solidDeck)
+    {
+        LavaCoverage.Set(colliderId, solidDeck);
+        _coveredIds.Add(colliderId);
+    }
+
+    private readonly List<int> _coveredIds = new();
+
     public void DisposeMeshes()
     {
+        for (var i = 0; i < _coveredIds.Count; i++)
+            LavaCoverage.Remove(_coveredIds[i]);
+        _coveredIds.Clear();
+
         for (var i = 0; i < _foreignPieces.Count; i++)
         {
             if (_foreignPieces[i] != null)
@@ -196,6 +209,22 @@ internal static class LavaOverlayBuilder
 
         Physics.SyncTransforms();
 
+        if (levelOrRoot is M_Level biomeLevel && biomeLevel.safeArea)
+        {
+            var region = biomeLevel.region != null ? biomeLevel.region.regionName : "?";
+            var sub = biomeLevel.subRegion != null ? biomeLevel.subRegion.subregionName : "?";
+            Plugin.LogInfo($"Lava skip safe area '{biomeLevel.name}' region='{region}' sub='{sub}'.");
+            RunTrace.Event("BAKE", $"skip safeArea '{biomeLevel.name}' region='{region}' sub='{sub}'");
+            return new OverlayBakeResult(OverlayBakeStatus.Empty, null, 0, 0, 0, 0, 0);
+        }
+
+        if (levelOrRoot is M_Level named)
+        {
+            var region = named.region != null ? named.region.regionName : "?";
+            var sub = named.subRegion != null ? named.subRegion.subregionName : "?";
+            RunTrace.Event("BIOME", $"'{named.name}' region='{region}' sub='{sub}' safe={named.safeArea}");
+        }
+
         var minUp = LevelGeom.MinUpDot(Mathf.Max(cfg.MaxTiltDegrees.Value, 35f));
         var hostGo = levelOrRoot.gameObject;
         var id = levelOrRoot.GetInstanceID();
@@ -219,7 +248,7 @@ internal static class LavaOverlayBuilder
         var buildFails = new Dictionary<int, string>();
         var misses = new List<string>(32);
         var hits = new List<string>(32);
-        var lipSources = new List<Collider>(64);
+        var accepted = new List<Collider>(128);
         var yMin = float.PositiveInfinity;
         var yMax = float.NegativeInfinity;
         var verbose = cfg.BakeVerbose.Value;
@@ -293,28 +322,11 @@ internal static class LavaOverlayBuilder
                 continue;
             }
 
-            if (!LavaSurfaceProject.TryAttach(col, minUp, material!, root, cfg, out var path, out var fail))
-            {
-                buildFails[cid] = fail.ToString();
-                if (!failCounts.ContainsKey(fail))
-                    failCounts[fail] = 0;
-                failCounts[fail]++;
-
-                var line =
-                    $"FAIL:{fail} {type} '{col.name}' area={profile.TopArea:F2} thick={profile.Thickness:F2} " +
-                    $"y=[{b.min.y:F1}..{b.max.y:F1}]";
-                if (interesting)
-                    misses.Add(line);
-                else if (verbose)
-                    RunTrace.Detail("BAKE", "  " + line);
+            if (excludedIds != null && excludedIds.Contains(cid))
                 continue;
-            }
 
-            buildPaths[cid] = path.ToString();
-            if (!pathCounts.ContainsKey(path))
-                pathCounts[path] = 0;
-            pathCounts[path]++;
-            lipSources.Add(col);
+            accepted.Add(col);
+            buildPaths[cid] = "Deck";
 
             yMin = Mathf.Min(yMin, b.min.y);
             yMax = Mathf.Max(yMax, b.max.y);
@@ -322,11 +334,20 @@ internal static class LavaOverlayBuilder
             if (interesting || verbose)
             {
                 hits.Add(
-                    $"OK:{path} {type} '{col.name}' area={profile.TopArea:F2} thick={profile.Thickness:F2} " +
+                    $"OK:Deck {type} '{col.name}' area={profile.TopArea:F2} thick={profile.Thickness:F2} " +
                     $"colY=[{b.min.y:F1}..{b.max.y:F1}]");
             }
 
             built++;
+        }
+
+        if (!colorize && accepted.Count > 0)
+        {
+            var tint = BiomeTint(levelOrRoot as M_Level);
+            var decks = LavaDeckBake.Bake(accepted, minUp, material!, root, cfg, tint);
+            built = decks;
+            pathCounts[LavaSurfaceProject.Path.RayTop] = decks;
+            RunTrace.Event("DECK", $"'{hostGo.name}' colliders={accepted.Count} decks={decks}");
         }
 
         var paths = new StringBuilder();
@@ -430,20 +451,7 @@ internal static class LavaOverlayBuilder
 
         WriteCoverage("OK");
 
-        if (cfg.LipMergeNeighbors.Value && cfg.LipEnabled.Value && !cfg.LipBakeIntoFloor.Value &&
-            lipSources.Count > 0)
-        {
-            try
-            {
-                LavaLipMerge.AttachMergedLips(root, lipSources, minUp, material!, cfg);
-            }
-            catch (System.Exception e)
-            {
-                Plugin.LogInfo($"Lip merge: {e.GetType().Name}: {e.Message}");
-            }
-        }
-
-        Plugin.LogInfo($"Lava overlay: '{hostGo.name}' → {built} pieces (classified {classified}/{considered}).");
+        Plugin.LogInfo($"Lava overlay: '{hostGo.name}' → {built} decks from {accepted.Count} colliders (classified {classified}/{considered}).");
         return new OverlayBakeResult(OverlayBakeStatus.Built, root, considered, classified, built, zeroBounds,
             inactive);
     }
@@ -472,6 +480,20 @@ internal static class LavaOverlayBuilder
             name.StartsWith("lu_"))
             return "floor";
         return "other";
+    }
+
+    private static Color BiomeTint(M_Level? level)
+    {
+        if (level == null)
+            return Color.white;
+        var name = (level.region != null ? level.region.regionName : "") + "|" +
+                   (level.subRegion != null ? level.subRegion.subregionName : "");
+        if (name.Length < 2)
+            return Color.white;
+        var hue = ((name.GetHashCode() & 255) / 255f);
+        var tint = Color.HSVToRGB(Mathf.Lerp(0.01f, 0.11f, hue), 0.45f, 1f);
+        tint.a = 1f;
+        return tint;
     }
 
     private static Transform ResolveSearchRoot(Component levelOrRoot)

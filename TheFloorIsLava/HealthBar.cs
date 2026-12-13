@@ -21,6 +21,7 @@ internal sealed class HealthBar
     private RectTransform? _heatContainer;
     private CanvasGroup? _heatGroup;
     private Image? _heatFill;
+    private Image? _resistFill;
     private HeatBarFillEffect? _heatFillEffect;
     private readonly Image[] _heartFull = new Image[HeartSlots];
     private readonly Image[] _heartHalf = new Image[HeartSlots];
@@ -64,8 +65,9 @@ internal sealed class HealthBar
         if (!heatOn)
             return;
 
-        var heatPct = heatMax > 0f ? Mathf.Clamp01(1f - heatCurrent / heatMax) : 0f;
-        _heatFillEffect?.SetFill(heatPct);
+        // Hearts are player health. The bar behind them is remaining lava resistance.
+        var resist = heatMax > 0f ? Mathf.Clamp01(heatCurrent / heatMax) : 0f;
+        _heatFillEffect?.SetFill(resist);
     }
 
     public void Hide()
@@ -94,6 +96,7 @@ internal sealed class HealthBar
         _heatContainer = null;
         _heatGroup = null;
         _heatFill = null;
+        _resistFill = null;
         _heatFillEffect = null;
         _hidden = false;
         _heatBarRemoved = false;
@@ -222,7 +225,25 @@ internal sealed class HealthBar
         fillR.offsetMax = Vector2.zero;
         _heatFill = fillGo.AddComponent<Image>();
         _heatFillEffect = fillGo.AddComponent<HeatBarFillEffect>();
-        _heatFillEffect.SetFill(0f);
+        _heatFillEffect.SetFill(1f);
+
+        var resistGo = new GameObject("HeatResistance");
+        resistGo.transform.SetParent(inner.transform, false);
+        var resistR = resistGo.AddComponent<RectTransform>();
+        resistR.anchorMin = new Vector2(0f, 1f);
+        resistR.anchorMax = new Vector2(1f, 1f);
+        resistR.pivot = new Vector2(0.5f, 1f);
+        resistR.sizeDelta = new Vector2(0f, 5f);
+        resistR.anchoredPosition = Vector2.zero;
+        _resistFill = resistGo.AddComponent<Image>();
+        _resistFill.sprite = white;
+        _resistFill.color = new Color(1f, 0.72f, 0.2f, 0.95f);
+        _resistFill.type = Image.Type.Filled;
+        _resistFill.fillMethod = Image.FillMethod.Horizontal;
+        _resistFill.fillOrigin = (int)Image.OriginHorizontal.Left;
+        _resistFill.fillAmount = 1f;
+        _resistFill.raycastTarget = false;
+        _resistFill.gameObject.SetActive(false);
 
         var heartsWidth = HeartSlots * HeartSize + (HeartSlots - 1) * HeartSpacing;
         _heartsRoot = new GameObject("Hearts");

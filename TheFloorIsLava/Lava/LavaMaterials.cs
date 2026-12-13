@@ -10,6 +10,8 @@ internal static class LavaMaterials
     private static Material? _crust;
     private static Material? _glow;
     private static Material? _drip;
+    private static Material? _hang;
+    private static Material? _haze;
     private static float _time;
     private static string _shaderName = "";
     private static bool _logged;
@@ -37,6 +39,19 @@ internal static class LavaMaterials
         return _drip;
     }
 
+    /// <summary>Untextured hot orange used for lips and drips so they are not sampled from the dark crust.</summary>
+    public static Material? GetHang()
+    {
+        Ensure();
+        return _hang ?? _drip;
+    }
+
+    public static Material? GetHaze()
+    {
+        Ensure();
+        return _haze ?? _hang;
+    }
+
     public static void SetTiling(float worldScale) { }
 
     public static void Reload()
@@ -47,9 +62,15 @@ internal static class LavaMaterials
             Object.Destroy(_glow);
         if (_drip != null)
             Object.Destroy(_drip);
+        if (_hang != null)
+            Object.Destroy(_hang);
+        if (_haze != null)
+            Object.Destroy(_haze);
         _crust = null;
         _glow = null;
         _drip = null;
+        _hang = null;
+        _haze = null;
         _shaderName = "";
         _logged = false;
         Ensure();
@@ -67,25 +88,32 @@ internal static class LavaMaterials
         var oy = Mathf.Repeat(_time * 0.00275f + Mathf.Sin(_time * 0.2f) * 0.01f, 8f);
         UvOffset = new Vector2(ox, oy);
 
-        // Shared phase: glow bright ↔ crust dim (inverse).
-        var gPulse = 0.45f
-                     + 0.40f * (0.5f + 0.5f * Mathf.Sin(_time * 2.0f))
-                     + 0.15f * (0.5f + 0.5f * Mathf.Sin(_time * 0.55f));
-        // gPulse ~0.45..1.0 → dim ~1.05..0.70 on crust
-        var dim = 1.34f - 0.64f * gPulse;
-        ApplyColor(_crust, new Color(dim, dim * 0.92f, dim * 0.72f, LavaTexture.BaseAlpha));
+        // Slow noise pulse: glassy crust, bright additive glow.
+        var breathe = Mathf.PerlinNoise(_time * 0.045f, 0.35f);
+        var shine = Mathf.PerlinNoise(_time * 0.028f + 4.2f, 1.6f);
+        var alpha = Mathf.Lerp(0.30f, 0.52f, breathe);
+        // Half the previous bloom: same haze presence, about half the hot core.
+        var glow = Mathf.Lerp(1.7f, 2.9f, shine);
+        ApplyColor(_crust, new Color(1f, 0.72f, 0.38f, alpha));
 
         if (_glow != null)
         {
-            var ga = 0.55f * gPulse * LavaTexture.BaseAlpha;
-            ApplyColor(_glow, new Color(1.2f * gPulse, 0.45f * gPulse, 0.08f * gPulse, ga));
+            ApplyColor(_glow, new Color(1.05f * glow, 0.42f * glow, 0.09f * glow, Mathf.Lerp(0.5f, 0.82f, shine)));
             SetOffset(_glow, new Vector2(ox * 1.15f, oy * 0.9f));
         }
 
         if (_drip != null)
         {
-            var dPulse = 0.75f + 0.25f * gPulse;
-            ApplyColor(_drip, new Color(1.15f * dPulse, 0.5f * dPulse, 0.12f * dPulse, LavaTexture.BaseAlpha));
+            var dPulse = Mathf.Lerp(0.85f, 1.25f, shine);
+            ApplyColor(_drip, new Color(1.4f * dPulse, 0.62f * dPulse, 0.16f * dPulse, Mathf.Lerp(0.55f, 0.9f, breathe)));
+        }
+
+        if (_hang != null)
+            ApplyColor(_hang, new Color(1.45f, 0.58f, 0.1f, 0.95f));
+        if (_haze != null)
+        {
+            var hazeA = Mathf.Lerp(0.16f, 0.30f, breathe);
+            ApplyColor(_haze, new Color(1.15f, 0.48f, 0.08f, hazeA));
         }
     }
 
@@ -130,11 +158,28 @@ internal static class LavaMaterials
         ForceAlphaBlend(_drip, depthWrite: false);
         ApplyColor(_drip, new Color(1.1f, 0.45f, 0.1f, LavaTexture.BaseAlpha));
         _drip.mainTextureScale = Vector2.one;
-        // Prefer vertex*texture alpha for drip ribbons.
         if (_drip.HasProperty("_ColorMode"))
-            _drip.SetFloat("_ColorMode", 0f); // Multiply
+            _drip.SetFloat("_ColorMode", 0f);
         if (_drip.HasProperty("_Cull"))
             _drip.SetFloat("_Cull", 0f);
+
+        var white = Texture2D.whiteTexture;
+        _hang = new Material(shader) { name = "TheFloorIsLava_Hang" };
+        ApplyMap(_hang, white);
+        ForceAlphaBlend(_hang, depthWrite: false);
+        ApplyColor(_hang, new Color(1.35f, 0.55f, 0.08f, 0.92f));
+        if (_hang.HasProperty("_Cull"))
+            _hang.SetFloat("_Cull", 0f);
+        _hang.renderQueue = (int)RenderQueue.Transparent + 20;
+
+        var hazeShader = FindAdditiveShader() ?? shader;
+        _haze = new Material(hazeShader) { name = "TheFloorIsLava_Haze" };
+        ApplyMap(_haze, white);
+        ForceAdditive(_haze, depthWrite: false);
+        ApplyColor(_haze, new Color(1.1f, 0.45f, 0.08f, 0.22f));
+        if (_haze.HasProperty("_Cull"))
+            _haze.SetFloat("_Cull", 0f);
+        _haze.renderQueue = (int)RenderQueue.Transparent + 5;
 
         if (!_logged)
         {

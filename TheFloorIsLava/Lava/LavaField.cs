@@ -14,7 +14,7 @@ internal sealed class LavaField
     private readonly Config _cfg;
     private readonly Dictionary<int, LavaOverlayRoot> _overlays = new();
     private readonly Dictionary<int, int> _bakeInactiveAtCommit = new();
-    private readonly HashSet<int> _rebakedOnce = new();
+    private readonly Dictionary<int, int> _rebakeCounts = new();
     private readonly HashSet<int> _excludedColliders = new();
     private readonly List<PendingBake> _pending = new();
     private float _lodTimer;
@@ -41,7 +41,7 @@ internal sealed class LavaField
         }
         _overlays.Clear();
         _bakeInactiveAtCommit.Clear();
-        _rebakedOnce.Clear();
+        _rebakeCounts.Clear();
         _excludedColliders.Clear();
         _pending.Clear();
         _lodTimer = 0f;
@@ -59,7 +59,7 @@ internal sealed class LavaField
         }
         _overlays.Clear();
         _bakeInactiveAtCommit.Clear();
-        _rebakedOnce.Clear();
+        _rebakeCounts.Clear();
         _lodTimer = 0f;
     }
 
@@ -282,29 +282,63 @@ internal sealed class LavaField
         nearestHoriz = -1f;
         candidates = 0;
 
-        var minUp = LevelGeom.MinUpDot(Mathf.Max(_cfg.MaxTiltDegrees.Value, 35f));
         var body = player.transform.position;
         var probe = body + Vector3.up * 0.35f;
 
-        if (!Physics.Raycast(probe, Vector3.down, out var hit, 2.4f, ~0, QueryTriggerInteraction.Ignore))
-            return false;
+        if (Physics.Raycast(probe, Vector3.down, out var hit, 2.4f, ~0, QueryTriggerInteraction.Ignore) &&
+            IsDamagingHit(player, body, hit, 0.5f))
+        {
+            candidates = 1;
+            nearestHoriz = 0f;
+            return true;
+        }
 
+        // 10% larger than the surface, with a small floor so narrow beams still count.
+        for (var i = 0; i < 8; i++)
+        {
+            var ang = i * 45f * Mathf.Deg2Rad;
+            var o = probe + new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * 0.14f;
+            if (!Physics.Raycast(o, Vector3.down, out hit, 2.4f, ~0, QueryTriggerInteraction.Ignore) ||
+                hit.collider == null)
+                continue;
+            var w = Mathf.Min(hit.collider.bounds.size.x, hit.collider.bounds.size.z);
+            var pad = Mathf.Clamp(w * 0.10f, 0.14f, 0.45f);
+            if (!IsDamagingHit(player, body, hit, pad))
+                continue;
+            candidates = 1;
+            nearestHoriz = 0.14f;
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>True when this downward hit is a lava surface the feet are close enough to.</summary>
+    private bool IsDamagingHit(ENT_Player player, Vector3 body, RaycastHit hit, float extraRadius)
+    {
+        var minUp = LevelGeom.MinUpDot(Mathf.Max(_cfg.MaxTiltDegrees.Value, 35f));
         var col = hit.collider;
         if (col == null)
             return false;
         if (_excludedColliders.Contains(col.GetInstanceID()))
+            return false;
+        if (!LavaCoverage.TryGet(col.GetInstanceID(), out var solidDeck))
+            return false;
+        if (!solidDeck && !LavaCoverage.PuddleCovers(hit.point))
             return false;
         if (!LevelGeom.TryClassifyForLava(col, minUp, out _))
             return false;
         if (hit.normal.y < minUp * 0.75f)
             return false;
 
+        var dx = hit.point.x - body.x;
+        var dz = hit.point.z - body.z;
+        if (dx * dx + dz * dz > extraRadius * extraRadius)
+            return false;
+
         var feetY = GameRefs.LavaVerticalCheckY(player);
         if (Mathf.Abs(hit.point.y - feetY) > Mathf.Max(_cfg.VerticalAbove.Value, _cfg.VerticalBelow.Value) + 0.5f)
             return false;
-
-        candidates = 1;
-        nearestHoriz = 0f;
         return true;
     }
 
@@ -316,13 +350,19 @@ internal sealed class LavaField
         var id = host.GetInstanceID();
         if (_overlays.ContainsKey(id))
         {
-            if (_bakeInactiveAtCommit.TryGetValue(id, out var inactiveAtBake) &&
-                inactiveAtBake >= 10 &&
-                _rebakedOnce.Add(id))
+            if (_bakeInactiveAtCommit.TryGetValue(id, out var inactiveAtBake) && inactiveAtBake >= 8)
             {
-                Plugin.LogInfo($"Lava overlay: rebake '{host.name}' (was inactive={inactiveAtBake}).");
-                RunTrace.Event("BAKE", $"rebake '{host.name}' priorInactive={inactiveAtBake}");
-                RemoveOverlay(id);
+                var n = _rebakeCounts.TryGetValue(id, out var c) ? c : 0;
+                if (n < 3)
+                {
+                    _rebakeCounts[id] = n + 1;
+                    Plugin.LogInfo($"Lava overlay: rebake '{host.name}' (inactive={inactiveAtBake}, pass={n + 1}).");
+                    RemoveOverlay(id);
+                }
+                else
+                {
+                    return;
+                }
             }
             else
             {

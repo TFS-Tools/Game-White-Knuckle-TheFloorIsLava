@@ -64,8 +64,7 @@ internal sealed class EasterEgg
             return;
         }
 
-        var look = GameRefs.LookForward(player);
-        var lookDown = look.y < _cfg.EasterEggLookDownThreshold.Value;
+        var lookDown = true;
         var crouch = GameRefs.IsCrouching(player);
         var grab = GameRefs.BothHandsGrabbing(player);
         var all = lookDown && crouch && grab;

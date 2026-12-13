@@ -63,22 +63,54 @@ internal sealed class FanningSystem
 
         _wasOnLava = true;
 
-        GameRefs.TryGetHand(player, 0, out var h0);
-        GameRefs.TryGetHand(player, 1, out var h1);
+        var look = GameRefs.LookForward(player);
+        var aimingAtFeet = look.y < -0.2f;
+        var clicked = aimingAtFeet && (Input.GetMouseButtonDown(0) || Input.GetMouseButtonDown(1));
+        if (clicked)
+        {
+            if (Time.time - _clickWindow > 1.4f)
+                _clicks = 0;
+            _clicks++;
+            _clickWindow = Time.time;
+            if (_clicks >= 3)
+            {
+                _clicks = 0;
+                TryFan(player, Input.GetMouseButtonDown(0) ? 0 : 1);
+            }
+        }
 
-        var c0 = h0 != null && _hand0.Tick(h0, 0);
-        var c1 = h1 != null && _hand1.Tick(h1, 1);
-
-        if (c0 && c1)
-            OnFanCycle(player, 0, h0!, h1, bothHands: true);
-        else if (c0)
-            OnFanCycle(player, 0, h0!, h1, bothHands: IsOtherHandSynced(1));
-        else if (c1)
-            OnFanCycle(player, 1, h1!, h0, bothHands: IsOtherHandSynced(0));
-
-        UpdateSpots(dt);
+        UpdateSpots(Time.deltaTime);
         RefreshAttachedSpot(player);
         return GetDamageHeatMultiplier(GameRefs.FeetPosition(player), player.transform.position);
+    }
+
+    private int _clicks;
+    private float _clickWindow = -999f;
+
+    private void TryFan(ENT_Player player, int handIndex)
+    {
+        if (!GameRefs.TryGetHand(player, handIndex, out var hand) || hand == null)
+        {
+            handIndex = handIndex == 0 ? 1 : 0;
+            if (!GameRefs.TryGetHand(player, handIndex, out hand) || hand == null)
+                return;
+        }
+
+        var cost = Mathf.Max(1f, GameRefs.GetGripStrengthMax(hand) * 0.22f);
+        if (GameRefs.GetGripStrength(hand) < cost)
+            return;
+        if (!GameRefs.DamageGripOnHand(hand, cost))
+            return;
+
+        var feet = GameRefs.FeetPosition(player);
+        var surface = SampleSurface(feet);
+        var spot = GetOrCreateSpot(feet, surface);
+        spot.Heat = 0f;
+        spot.LastFanTime = Time.time;
+        spot.UpdateVisual(_cfg.FanningSpotRadius.Value);
+        _attachedSpot = spot;
+        GustEffect.Play(player, handIndex, false);
+        Plugin.LogInfo("Fanning: safe spot under the player.");
     }
 
     public float GetDamageHeatMultiplier(Vector3 feet, Vector3 body)
@@ -238,25 +270,19 @@ internal sealed class FanningSystem
         if (_spots.Count == 0)
             return;
 
-        var delay = _cfg.FanningHeatRecoveryDelay.Value;
-        var recoveryRate = _cfg.FanningHeatRecoveryTime.Value > 0.01f
-            ? 1f / _cfg.FanningHeatRecoveryTime.Value
-            : 0.25f;
+        var safeFor = 4.5f;
+        var shrinkFor = 1.6f;
         var radius = _cfg.FanningSpotRadius.Value;
-        var cooledThreshold = _cfg.FanningFullyCooledThreshold.Value;
-        var recentWindow = _cfg.FanningRecentCoolWindow.Value;
 
         for (var i = _spots.Count - 1; i >= 0; i--)
         {
             var spot = _spots[i];
-            var cooledRecently = Time.time - spot.LastFanTime < recentWindow;
-            var fullyCooled = spot.Heat <= cooledThreshold;
-            var canRecover = !cooledRecently
-                && (!fullyCooled || Time.time - spot.LastFanTime >= delay);
-            if (canRecover)
-                spot.Heat = Mathf.Min(1f, spot.Heat + recoveryRate * dt);
-
-            if (spot.Heat >= 1f)
+            var age = Time.time - spot.LastFanTime;
+            if (age < safeFor)
+                spot.Heat = 0f;
+            else if (age < safeFor + shrinkFor)
+                spot.Heat = (age - safeFor) / shrinkFor;
+            else
             {
                 if (ReferenceEquals(spot, _attachedSpot))
                     _attachedSpot = null;
@@ -265,7 +291,8 @@ internal sealed class FanningSystem
                 continue;
             }
 
-            spot.UpdateVisual(radius);
+            var scale = Mathf.Lerp(1f, 0.15f, spot.Heat);
+            spot.UpdateVisual(radius * scale);
         }
     }
 

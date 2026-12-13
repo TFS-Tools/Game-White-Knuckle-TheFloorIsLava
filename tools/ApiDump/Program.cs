@@ -5,6 +5,42 @@ using System.Text.RegularExpressions;
 using Mono.Cecil;
 using Mono.Cecil.Rocks;
 
+if (args.Length > 0 && args[0] == "names")
+{
+    var d = args.Length > 1 ? args[1] : @"c:\Users\TFS\Documents\projects\White Knuckle\White Knuckle_Data\Managed";
+    var pat = args.Length > 2 ? args[2] : "Level|Biome|Structure|Room|Chunk|Tile|Pipe|Beam";
+    var rx = new Regex(pat, RegexOptions.IgnoreCase);
+    var rr = new DefaultAssemblyResolver();
+    rr.AddSearchDirectory(d);
+    var aa = AssemblyDefinition.ReadAssembly(Path.Combine(d, "Assembly-CSharp.dll"), new ReaderParameters { AssemblyResolver = rr });
+    foreach (var t in aa.MainModule.Types.OrderBy(t => t.FullName))
+    {
+        if (t.Name.StartsWith("<")) continue;
+        if (!rx.IsMatch(t.Name)) continue;
+        Console.WriteLine($"{t.FullName} : {t.BaseType?.Name}");
+    }
+    return;
+}
+
+if (args.Length > 0 && args[0] == "type")
+{
+    var d = args.Length > 1 ? args[1] : @"c:\Users\TFS\Documents\projects\White Knuckle\White Knuckle_Data\Managed";
+    var typeName = args.Length > 2 ? args[2] : "M_Level";
+    var rr = new DefaultAssemblyResolver();
+    rr.AddSearchDirectory(d);
+    var aa = AssemblyDefinition.ReadAssembly(Path.Combine(d, "Assembly-CSharp.dll"), new ReaderParameters { AssemblyResolver = rr });
+    var t = aa.MainModule.Types.FirstOrDefault(x => x.Name == typeName || x.FullName == typeName);
+    if (t == null) { Console.WriteLine("MISSING " + typeName); return; }
+    Console.WriteLine($"=== {t.FullName} : {t.BaseType?.FullName} ===");
+    foreach (var f in t.Fields.OrderBy(f => f.Name))
+        Console.WriteLine($"  field {(f.IsStatic ? "static " : "")}{f.FieldType.Name} {f.Name}");
+    foreach (var p in t.Properties.OrderBy(p => p.Name))
+        Console.WriteLine($"  prop {p.PropertyType.Name} {p.Name}");
+    foreach (var m in t.Methods.Where(m => !m.IsSpecialName).OrderBy(m => m.Name))
+        Console.WriteLine($"  method {m.ReturnType.Name} {m.Name}({string.Join(",", m.Parameters.Select(p => p.ParameterType.Name))})");
+    return;
+}
+
 if (args.Length > 0 && args[0] == "handholds")
 {
     ApiDump.HandholdAnalyze.Run(args.Length > 1 ? args[1] : @"c:\Users\TFS\Documents\projects\White Knuckle\White Knuckle_Data\Managed");

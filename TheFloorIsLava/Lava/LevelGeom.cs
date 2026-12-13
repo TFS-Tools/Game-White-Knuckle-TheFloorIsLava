@@ -144,7 +144,7 @@ internal static class LevelGeom
             return ClassifyReject.Prop;
         if (col.GetComponent<Damageable>() != null || col.GetComponentInParent<Damageable>() != null)
             return ClassifyReject.Damageable;
-        if (IsExcludedByName(col.name))
+        if (IsExcludedByName(col.name) && !IsHorizontalSlab(col))
             return ClassifyReject.NameExclude;
         if (!TryMeasure(col, minUpDot, out profile))
             return ClassifyReject.BadOrientation;
@@ -155,9 +155,10 @@ internal static class LevelGeom
             profile.MinWidth < SmallLedgeWidth &&
             profile.MaxLength < SmallLedgeLength)
         {
-            // Vent grates are small but walkable.
             var gn = col.name.ToLowerInvariant();
-            if (!gn.Contains("grate") && !gn.Contains("grating"))
+            if (!gn.Contains("grate") && !gn.Contains("grating") &&
+                !gn.Contains("vent") && !gn.Contains("hang") &&
+                !gn.Contains("walkway") && !gn.Contains("catwalk"))
                 return ClassifyReject.SmallLedge;
         }
 
@@ -174,6 +175,32 @@ internal static class LevelGeom
             return ClassifyReject.WallLike;
 
         return ClassifyReject.Ok;
+    }
+
+    /// <summary>
+    /// Room shells (Level_Hull, Silo) hold the real floors, vent grates, and hangways.
+    /// Thin wall slabs stay excluded. Upward faces are selected later by ray normal.
+    /// </summary>
+    public static bool IsStructureVolume(Collider col)
+    {
+        if (col == null)
+            return false;
+        var n = col.name.ToLowerInvariant();
+        var shell = n.Contains("level_hull") || n == "silo" || n.StartsWith("silo.") || n.Contains("l_panels");
+        if (!shell)
+            return false;
+        var b = col.bounds;
+        var minH = Mathf.Min(b.size.x, b.size.z);
+        if (minH < 2.2f && b.size.y > minH * 4f)
+            return false;
+        return b.size.x * b.size.z > 8f;
+    }
+
+    private static bool IsHorizontalSlab(Collider col)
+    {
+        var b = col.bounds;
+        var area = b.size.x * b.size.z;
+        return b.size.y <= 1.6f && area >= 6f && b.size.y < Mathf.Min(b.size.x, b.size.z);
     }
 
     /// <summary>True walkable decks — denser rays + hole fill.</summary>
@@ -207,7 +234,10 @@ internal static class LevelGeom
                || n.Contains("level_geo")
                || n.Contains("deck")
                || n.Contains("slab")
-               || (n.Contains("beam") && !n.Contains("ibeam") && !n.Contains("i_beam"));
+               || n.Contains("hang")
+               || n.Contains("hangway")
+               || n.Contains("catwalk")
+               || (n.Contains("beam") && !n.Contains("light"));
     }
 
     /// <summary>
@@ -219,6 +249,8 @@ internal static class LevelGeom
         if (col == null)
             return false;
         if (IsFloorDeckName(col))
+            return false;
+        if (IsStructureVolume(col))
             return false;
 
         var n = col.name.ToLowerInvariant();
