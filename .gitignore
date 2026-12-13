@@ -11,3 +11,96 @@ tools/ApiDump/_LevelProbe/
 tools/ApiDump/_probe_level.csx
 _version_notes.txt
 release/TheFloorIsLava/
+
+# Build outputs, dependency installs, caches
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+artifacts/
+lib/
+[Pp]ackages/
+node_modules/
+*.nupkg
+*.snupkg
+*.pdb
+*.binlog
+*.cache
+*.tmp
+
+# Logs and local run output
+[Ll]og/
+[Ll]ogs/
+*.log
+Saved/
+
+# Local test-data dumps
+[Tt]est-[Dd]ata/
+[Tt]est-[Dd]ata-*/
+[Tt]est_[Dd]ata/
+[Tt]est_[Dd]ata_*/
+[Tt]est[Dd]ata/
+
+# Plans
+[Pp]lan/
+[Pp]lans/
+*.plan.md
+.cursor/plans/
+
+# Secrets and machine-local config
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+id_rsa
+id_rsa.pub
+secrets.json
+**/secrets.json
+[Ss]ecrets/
+credentials.json
+**/credentials.json
+**/credentials/
+*.secret
+*.local.json
+*.local.yml
+*.local.yaml
+appsettings.Local.json
+appsettings.*.local.json
+
+# Coverage and local test/tool caches
+TestResults/
+[Cc]overage/
+*.coverage
+*.coveragexml
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.venv/
+venv/
+
+# IDE machine state (shared editor config stays)
+.vs/
+.idea/
+*.suo
+*.user
+*.rsuser
+*.userosscache
+*.sln.docstates
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+
+# OS and editor junk
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*~
+*.bak
+*.swp
