@@ -115,4 +115,3 @@ Old keys from older versions (for example `MaxZones`, `EdgeDripLength`, `Activat
 
 - Water, acid and poison pools get no lava. They are hazards already.
 - A floor that has a collider but no visible upward surface gets no lava, so you do not burn there. Examples: the outside of the long concrete tunnel at the Silos start, and some invisible navigation floors in the Nest.
-- Endless Abyss did not start in the automated test on the December 2026 game build. The game's own level generator stopped with an error (`M_Region.GetLevels`). The mod was not tested there.
