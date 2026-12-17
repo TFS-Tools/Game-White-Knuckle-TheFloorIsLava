@@ -1,525 +1,554 @@
-// LavaField: collider-overlay visuals + feet-ray damage. No zone grids / world scans.
+// LavaField: finds level geometry, skins its upward faces with lava, and tests foot contact.
 
+using System.Collections;
 using System.Collections.Generic;
+using System.Diagnostics;
 using UnityEngine;
 
 namespace TheFloorIsLava.Lava;
 
 /// <summary>
-/// Bakes lava overlays when <see cref="M_Level"/> tiles activate and tests contact
-/// with a single downward ray from the player's feet.
+/// Owns the lava skins of all loaded levels. Levels are queued when they activate.
+/// Scans and builds run in small steps inside a per-frame time budget (<c>BakeBudgetMs</c>);
+/// a large renderer is built over several frames, so loading a level does not stall the game.
 /// </summary>
 internal sealed class LavaField
 {
-    private readonly Config _cfg;
-    private readonly Dictionary<int, LavaOverlayRoot> _overlays = new();
-    private readonly Dictionary<int, int> _bakeInactiveAtCommit = new();
-    private readonly Dictionary<int, int> _rebakeCounts = new();
-    private readonly HashSet<int> _excludedColliders = new();
-    private readonly List<PendingBake> _pending = new();
-    private float _lodTimer;
-
-    private struct PendingBake
+    private sealed class LevelJob
     {
-        public Component Host;
-        public float RetryAt;
-        public int Attempts;
+        public Component Host = null!;
+        public Transform Root = null!;
+        public string Name = "";
+        public readonly HashSet<int> Done = new();
+        public readonly HashSet<int> FarLods = new();
+        public readonly Queue<MeshRenderer> Queue = new();
+        public float NextScan;
+        public int ScansLeft = 6;
+        public int Patches;
+        public int Triangles;
+        public readonly Dictionary<RendererReject, int> Rejects = new();
+        public bool Reported;
+        public double BuildMs;
+        public int SkinTris;
+        public MeshRenderer[]? ScanList; // renderers of the running scan
+        public int ScanIndex;
+        // Solid renderers of the level (also ones without lava): curtains must stay outside them.
+        public readonly List<MeshRenderer> Solids = new();
+        public readonly HashSet<int> SolidIds = new();
+        public readonly Dictionary<int, int> Waits = new(); // frames a renderer waited for neighbor meshes
     }
 
-    public int Count => _overlays.Count;
+    // Scans after activation; colliders and state objects switch on over the first seconds.
+    private static readonly float[] ScanDelays = { 0.1f, 0.6f, 1.5f, 3f, 6f, 12f };
+
+    private readonly Config _cfg;
+    private readonly Dictionary<int, LevelJob> _jobs = new();
+    private readonly Stopwatch _sw = new();
+    private readonly LavaPatchBuilder _builder = new();
+    private IEnumerator? _build;      // the running build, or null
+    private LevelJob? _buildJob;
+    private int _buildOwner;
+    private readonly List<(MeshRenderer, MeshData)> _neighbors = new();
+    private const int MaxNeighbors = 64;
+    private const int MaxNeighborWait = 40;
+    private Vector3 _safeCenter;
+    private float _safeRadius;
+    private float _cullTimer;
 
     public LavaField(Config cfg) => _cfg = cfg;
 
+    /// <summary>Number of live lava skins.</summary>
+    public int Count => LavaPatch.LiveCount;
+
+    /// <summary>Renderers still waiting to be baked.</summary>
+    public int PendingCount
+    {
+        get
+        {
+            var n = 0;
+            foreach (var j in _jobs.Values)
+                n += j.Queue.Count + (j.ScansLeft > 0 || j.ScanList != null ? 1 : 0) + (_buildJob == j ? 1 : 0);
+            return n;
+        }
+    }
+
     public void Clear()
     {
-        foreach (var kvp in _overlays)
-        {
-            if (kvp.Value == null)
-                continue;
-            kvp.Value.DisposeMeshes();
-            Object.Destroy(kvp.Value.gameObject);
-        }
-        _overlays.Clear();
-        _bakeInactiveAtCommit.Clear();
-        _rebakeCounts.Clear();
-        _excludedColliders.Clear();
-        _pending.Clear();
-        _lodTimer = 0f;
+        _build = null;
+        _buildJob = null;
+        foreach (var job in _jobs.Values)
+            DestroyPatches(job.Host != null ? job.Host.GetInstanceID() : 0);
+        _jobs.Clear();
+        _safeRadius = 0f;
+        LavaPatch.Prune();
+        MeshReader.ClearCache();
     }
 
-    /// <summary>Destroy overlays but keep the activate queue (used at run start before rebake).</summary>
-    public void ClearOverlaysOnly()
-    {
-        foreach (var kvp in _overlays)
-        {
-            if (kvp.Value == null)
-                continue;
-            kvp.Value.DisposeMeshes();
-            Object.Destroy(kvp.Value.gameObject);
-        }
-        _overlays.Clear();
-        _bakeInactiveAtCommit.Clear();
-        _rebakeCounts.Clear();
-        _lodTimer = 0f;
-    }
-
-    /// <summary>Push current LavaMaterials onto every live overlay (texture cycle).</summary>
-    public void RefreshOverlayMaterials()
-    {
-        EnsureTiling();
-        var crust = LavaMaterials.GetCrust();
-        var glow = LavaMaterials.GetGlow();
-        foreach (var kvp in _overlays)
-        {
-            if (kvp.Value != null)
-                kvp.Value.ApplyMaterials(crust, glow);
-        }
-    }
-
-    /// <summary>
-    /// Live-rescale mesh UVs when meters-per-tile changes (F7/F8). Meshes store
-    /// UVs baked at the previous meters value; multiply by old/new.
-    /// </summary>
-    public void RescaleUvs(float fromMeters, float toMeters)
-    {
-        if (fromMeters < 1f || toMeters < 1f || Mathf.Abs(fromMeters - toMeters) < 0.01f)
-            return;
-
-        var factor = fromMeters / toMeters;
-        var seen = new HashSet<int>();
-        foreach (var kvp in _overlays)
-        {
-            if (kvp.Value == null)
-                continue;
-            var filters = kvp.Value.GetComponentsInChildren<MeshFilter>(true);
-            for (var i = 0; i < filters.Length; i++)
-            {
-                var mesh = filters[i] != null ? filters[i].sharedMesh : null;
-                if (mesh == null || !mesh.name.StartsWith("TheFloorIsLava_"))
-                    continue;
-                if (!seen.Add(mesh.GetInstanceID()))
-                    continue;
-
-                var uvs = mesh.uv;
-                if (uvs == null || uvs.Length == 0)
-                    continue;
-                for (var u = 0; u < uvs.Length; u++)
-                    uvs[u] *= factor;
-                mesh.uv = uvs;
-            }
-        }
-    }
-
+    /// <summary>No lava around the spot where the player starts the run.</summary>
     public void ExcludeStartingFloor(ENT_Player player)
     {
-        var origin = player.transform.position + Vector3.up * 0.3f;
-        if (!Physics.Raycast(origin, Vector3.down, out var hit, 8f, ~0, QueryTriggerInteraction.Ignore))
-        {
-            Plugin.LogInfo("Starting floor exemption: no floor found beneath player.");
-            return;
-        }
-        if (hit.collider == null)
-            return;
-        _excludedColliders.Add(hit.collider.GetInstanceID());
-        Plugin.LogInfo($"Starting floor exempted: '{hit.collider.name}' id={hit.collider.GetInstanceID()}");
+        _safeCenter = GameRefs.FeetPosition(player);
+        _safeRadius = Mathf.Max(0f, _cfg.StartSafeRadius.Value);
+        Plugin.LogInfo($"Starting area kept free of lava: r={_safeRadius:F1}m at {_safeCenter}.");
     }
 
-    /// <summary>
-    /// Queue a level for overlay bake. Baking is deferred because
-    /// <see cref="M_Level.OnLevelActivate"/> enables colliders via a coroutine.
-    /// </summary>
     public void OnLevelActivated(M_Level level)
     {
         if (level == null)
             return;
-        QueueHost(level, delay: 0.05f);
+        if (level.safeArea)
+        {
+            RunTrace.Event("BAKE", $"skip safe area '{level.name}'");
+            return;
+        }
+        Queue(level, level.GetParentRoot());
     }
 
     public void OnLevelRemoved(M_Level level)
     {
         if (level == null)
             return;
-        RemovePending(level);
-        RemoveOverlay(level.GetInstanceID());
+        var id = level.GetInstanceID();
+        if (_jobs.TryGetValue(id, out var job) && _buildJob == job)
+        {
+            _build = null;
+            _buildJob = null;
+        }
+        _jobs.Remove(id);
+        DestroyPatches(id);
     }
 
-    /// <summary>Queue a scene root (main-menu background) with retries until colliders cook.</summary>
+    /// <summary>Main-menu backdrop (or a test fixture): bake everything under a scene root.</summary>
     public void BakeSceneRoot(GameObject root)
     {
         if (root == null)
             return;
-
-        EnsureTiling();
-        Component host = root.GetComponent<M_Level>();
-        if (host == null)
-            host = root.transform;
-
-        // Prefer an M_Level deeper in the nest if present.
-        if (host is not M_Level)
-        {
-            var nested = root.GetComponentInChildren<M_Level>(true);
-            if (nested != null)
-                host = nested;
-        }
-
-        QueueHost(host, delay: 0.15f);
-        FlushPending(force: true);
+        Queue(root.transform, root.transform);
     }
 
-    /// <summary>Queue nearby/current levels only — distant unloaded tiles have uncooked zero bounds.</summary>
+    /// <summary>Queue levels that are already loaded near the player (run start).</summary>
     public void BakeLoadedLevels()
     {
-        EnsureTiling();
-        var mat = LavaMaterials.Get();
-        Plugin.LogInfo($"Lava overlay: BakeLoadedLevels begin (material={(mat != null ? "ok" : "NULL")}).");
-        RunTrace.Event("BAKE", "BakeLoadedLevels begin");
+        var wl = WorldLoader.instance;
+        if (wl == null)
+        {
+            Plugin.LogInfo("Lava: WorldLoader.instance is null.");
+            return;
+        }
 
-        var player = GameRefs.Player();
-        var origin = player != null ? player.transform.position : Vector3.zero;
-        var range = Mathf.Max(_cfg.RenderDistance.Value, 120f);
-        var rangeSq = range * range;
-
+        var n = 0;
         try
         {
-            var wl = WorldLoader.instance;
-            if (wl != null)
+            if (wl.levels != null)
             {
-                var cur = wl.GetCurrentLevel()?.GetLevel();
-                if (cur != null)
-                    OnLevelActivated(cur);
-
-                if (wl.levels != null)
+                foreach (var level in wl.levels)
                 {
-                    foreach (var level in wl.levels)
-                    {
-                        if (level == null)
-                            continue;
-                        if ((level.transform.position - origin).sqrMagnitude > rangeSq)
-                            continue;
-                        OnLevelActivated(level);
-                    }
-                }
-
-                var branch = wl.GetCurrentBranch();
-                if (branch?.levelTracker != null)
-                {
-                    var n = 0;
-                    foreach (var info in branch.levelTracker)
-                    {
-                        if (info == null || !info.loaded)
-                            continue;
-                        var level = info.GetLevel();
-                        if (level == null)
-                            continue;
-                        if ((level.transform.position - origin).sqrMagnitude > rangeSq * 4f)
-                            continue;
-                        OnLevelActivated(level);
-                        n++;
-                    }
-                    Plugin.LogInfo($"Lava overlay: queued {n} nearby loaded branch levels.");
+                    if (level == null || !level.gameObject.activeInHierarchy)
+                        continue;
+                    OnLevelActivated(level);
+                    n++;
                 }
             }
-            else
+            var branch = wl.GetCurrentBranch();
+            if (branch?.levelTracker != null)
             {
-                Plugin.LogInfo("Lava overlay: WorldLoader.instance is null.");
+                foreach (var info in branch.levelTracker)
+                {
+                    if (info == null || !info.loaded)
+                        continue;
+                    var level = info.GetLevel();
+                    if (level == null)
+                        continue;
+                    OnLevelActivated(level);
+                    n++;
+                }
             }
         }
         catch (System.Exception e)
         {
-            Plugin.LogInfo($"BakeLoadedLevels branch: {e.GetType().Name}: {e.Message}");
+            Plugin.LogInfo($"Lava: BakeLoadedLevels: {e.GetType().Name}: {e.Message}");
         }
-
-        FlushPending(force: true);
+        Plugin.LogInfo($"Lava: queued {n} loaded levels.");
     }
 
+    /// <summary>In-run tick: bake within the frame budget and cull far skins.</summary>
     public void Tick(ENT_Player? player, float dt)
     {
-        EnsureTiling();
         LavaMaterials.Tick(dt);
-        ApplyUvScroll(LavaMaterials.UvOffset);
-        FlushPending(force: false);
+        Process(_cfg.BakeBudgetMs.Value);
 
         if (player == null)
             return;
-
-        _lodTimer += dt;
-        if (_lodTimer < _cfg.LODUpdateInterval.Value)
+        _cullTimer += dt;
+        if (_cullTimer < 0.5f)
             return;
-        _lodTimer = 0f;
-
+        _cullTimer = 0f;
         var origin = player.transform.position;
-        var dist = Mathf.Max(_cfg.RenderDistance.Value, 80f);
+        var dist = Mathf.Max(_cfg.RenderDistance.Value, 20f);
         var distSq = dist * dist;
-        foreach (var kvp in _overlays)
+        foreach (var p in LavaPatch.Live)
         {
-            var root = kvp.Value;
-            if (root == null)
+            if (p == null || p.Renderer == null)
                 continue;
-
-            var center = root.BoundsCenter;
-            root.SetVisible((center - origin).sqrMagnitude <= distSq);
+            p.Renderer.enabled = _cfg.ShowVisuals.Value &&
+                                 p.Renderer.bounds.SqrDistance(origin) <= distSq;
         }
     }
 
+    /// <summary>Menu tick: bake faster, nothing is culled.</summary>
     public void TickDecor(Vector3 origin, float dt)
     {
-        EnsureTiling();
         LavaMaterials.Tick(dt);
-        ApplyUvScroll(LavaMaterials.UvOffset);
-        // Menu is not a RunActive session — force-flush pending menu bakes.
-        FlushPending(force: true);
-
-        foreach (var kvp in _overlays)
-        {
-            if (kvp.Value != null)
-                kvp.Value.SetVisible(true);
-        }
+        Process(Mathf.Max(_cfg.BakeBudgetMs.Value, 8f));
         _ = origin;
     }
 
-    public bool PlayerOnLava(ENT_Player player, out float nearestHoriz, out int candidates)
+    /// <summary>Bakes everything that is queued now, without a time limit (tests).</summary>
+    public void FlushAll(float maxSeconds = 20f)
     {
-        nearestHoriz = -1f;
-        candidates = 0;
-
-        var body = player.transform.position;
-        var probe = body + Vector3.up * 0.35f;
-
-        if (Physics.Raycast(probe, Vector3.down, out var hit, 2.4f, ~0, QueryTriggerInteraction.Ignore) &&
-            IsDamagingHit(player, body, hit, 0.5f))
+        var t0 = Time.realtimeSinceStartup;
+        while (PendingCount > 0 && Time.realtimeSinceStartup - t0 < maxSeconds)
         {
-            candidates = 1;
-            nearestHoriz = 0f;
-            return true;
-        }
-
-        // 10% larger than the surface, with a small floor so narrow beams still count.
-        for (var i = 0; i < 8; i++)
-        {
-            var ang = i * 45f * Mathf.Deg2Rad;
-            var o = probe + new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * 0.14f;
-            if (!Physics.Raycast(o, Vector3.down, out hit, 2.4f, ~0, QueryTriggerInteraction.Ignore) ||
-                hit.collider == null)
-                continue;
-            var w = Mathf.Min(hit.collider.bounds.size.x, hit.collider.bounds.size.z);
-            var pad = Mathf.Clamp(w * 0.10f, 0.14f, 0.45f);
-            if (!IsDamagingHit(player, body, hit, pad))
-                continue;
-            candidates = 1;
-            nearestHoriz = 0.14f;
-            return true;
-        }
-
-        return false;
-    }
-
-    /// <summary>True when this downward hit is a lava surface the feet are close enough to.</summary>
-    private bool IsDamagingHit(ENT_Player player, Vector3 body, RaycastHit hit, float extraRadius)
-    {
-        var minUp = LevelGeom.MinUpDot(Mathf.Max(_cfg.MaxTiltDegrees.Value, 35f));
-        var col = hit.collider;
-        if (col == null)
-            return false;
-        if (_excludedColliders.Contains(col.GetInstanceID()))
-            return false;
-        if (!LavaCoverage.TryGet(col.GetInstanceID(), out var solidDeck))
-            return false;
-        if (!solidDeck && !LavaCoverage.PuddleCovers(hit.point))
-            return false;
-        if (!LevelGeom.TryClassifyForLava(col, minUp, out _))
-            return false;
-        if (hit.normal.y < minUp * 0.75f)
-            return false;
-
-        var dx = hit.point.x - body.x;
-        var dz = hit.point.z - body.z;
-        if (dx * dx + dz * dz > extraRadius * extraRadius)
-            return false;
-
-        var feetY = GameRefs.LavaVerticalCheckY(player);
-        if (Mathf.Abs(hit.point.y - feetY) > Mathf.Max(_cfg.VerticalAbove.Value, _cfg.VerticalBelow.Value) + 0.5f)
-            return false;
-        return true;
-    }
-
-    private void QueueHost(Component host, float delay)
-    {
-        if (host == null)
-            return;
-
-        var id = host.GetInstanceID();
-        if (_overlays.ContainsKey(id))
-        {
-            if (_bakeInactiveAtCommit.TryGetValue(id, out var inactiveAtBake) && inactiveAtBake >= 8)
-            {
-                var n = _rebakeCounts.TryGetValue(id, out var c) ? c : 0;
-                if (n < 3)
-                {
-                    _rebakeCounts[id] = n + 1;
-                    Plugin.LogInfo($"Lava overlay: rebake '{host.name}' (inactive={inactiveAtBake}, pass={n + 1}).");
-                    RemoveOverlay(id);
-                }
-                else
-                {
-                    return;
-                }
-            }
-            else
-            {
-                return;
-            }
-        }
-
-        for (var i = 0; i < _pending.Count; i++)
-        {
-            if (_pending[i].Host == host)
-                return;
-        }
-
-        _pending.Add(new PendingBake
-        {
-            Host = host,
-            RetryAt = Time.unscaledTime + delay,
-            Attempts = 0,
-        });
-        Plugin.LogInfo($"Lava overlay: queued '{host.name}' (runActive={ModState.RunActive}).");
-        RunTrace.Detail("QUEUE", $"'{host.name}' runActive={ModState.RunActive}");
-    }
-
-    private void RemovePending(Component host)
-    {
-        for (var i = _pending.Count - 1; i >= 0; i--)
-        {
-            if (_pending[i].Host == host)
-                _pending.RemoveAt(i);
-        }
-    }
-
-    private void FlushPending(bool force)
-    {
-        if (!ModState.RunActive && !force)
-            return;
-
-        var now = Time.unscaledTime;
-        for (var i = _pending.Count - 1; i >= 0; i--)
-        {
-            var p = _pending[i];
-            if (p.Host == null)
-            {
-                _pending.RemoveAt(i);
-                continue;
-            }
-
-            // First force flush may run before RetryAt — still allow immediate first attempt after nest load.
-            if (!force && now < p.RetryAt)
-                continue;
-
-            var id = p.Host.GetInstanceID();
-            if (_overlays.ContainsKey(id))
-            {
-                _pending.RemoveAt(i);
-                continue;
-            }
-
-            var status = AttachOverlay(p.Host);
-            if (status == OverlayBakeStatus.Built || status == OverlayBakeStatus.Empty ||
-                status == OverlayBakeStatus.Skipped)
-            {
-                _pending.RemoveAt(i);
-                continue;
-            }
-
-            p.Attempts++;
-            if (p.Attempts >= 120)
-            {
-                Plugin.LogInfo($"Lava overlay: defer '{p.Host.name}' after {p.Attempts} attempts.");
-                RunTrace.Event("BAKE", $"defer '{p.Host.name}' after {p.Attempts} attempts");
-                _pending.RemoveAt(i);
-                continue;
-            }
-
-            p.RetryAt = now + (p.Attempts < 20 ? 0.2f : 0.5f);
-            _pending[i] = p;
+            foreach (var j in _jobs.Values)
+                j.NextScan = 0f;
+            MeshReader.WaitAll();
+            Process(1000f);
+            if (Time.realtimeSinceStartup - t0 > maxSeconds)
+                break;
         }
     }
 
     /// <summary>
-    /// Scroll mesh UVs using UV2 as the unscrolling base (Sprites ignore material offset).
+    /// True when the player stands on lava: grounded, the foot ray hits a walkable surface,
+    /// and a lava skin lies on that exact spot.
     /// </summary>
-    private void ApplyUvScroll(Vector2 offset)
+    public bool PlayerOnLava(ENT_Player player, out float nearestHoriz, out int candidates)
     {
-        if (_overlays.Count == 0)
-            return;
+        nearestHoriz = -1f;
+        candidates = 0;
+        if (!GameRefs.IsGroundedNow(player))
+            return false;
 
-        var seen = new HashSet<int>();
-        foreach (var kvp in _overlays)
+        var body = player.transform.position;
+        var tol = Mathf.Clamp(_cfg.ContactTolerance.Value, 0.05f, 0.8f);
+        var minUp = LevelGeom_MinUp() * 0.9f;
+
+        // Center ray plus a small ring, so standing on the edge of a beam still counts.
+        for (var i = -1; i < 8; i++)
         {
-            if (kvp.Value == null)
-                continue;
-            var filters = kvp.Value.GetComponentsInChildren<MeshFilter>(true);
-            for (var i = 0; i < filters.Length; i++)
+            var o = body + Vector3.up * 0.3f;
+            if (i >= 0)
             {
-                var mesh = filters[i] != null ? filters[i].sharedMesh : null;
-                if (mesh == null || !mesh.name.StartsWith("TheFloorIsLava_"))
-                    continue;
-                if (mesh.name.StartsWith("TheFloorIsLava_Drip"))
-                    continue;
-                if (!seen.Add(mesh.GetInstanceID()))
-                    continue;
+                var ang = i * 45f * Mathf.Deg2Rad;
+                o += new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * 0.18f;
+            }
+            if (!FootRay(o, out var hit))
+                continue;
+            candidates++;
+            if (hit.normal.y < minUp)
+                continue;
+            if (_safeRadius > 0f && (hit.point - _safeCenter).sqrMagnitude < _safeRadius * _safeRadius)
+                continue;
+            if (!LavaPatch.IsLavaAt(hit.point, tol))
+                continue;
+            nearestHoriz = i < 0 ? 0f : 0.18f;
+            return true;
+        }
+        return false;
+    }
 
-                var bas = mesh.uv2;
-                if (bas == null || bas.Length == 0)
-                    bas = mesh.uv;
-                if (bas == null || bas.Length == 0)
-                    continue;
+    private float LevelGeom_MinUp() => Mathf.Cos(Mathf.Clamp(_cfg.MaxTiltDegrees.Value, 5f, 75f) * Mathf.Deg2Rad);
 
-                var scrolled = new Vector2[bas.Length];
-                for (var u = 0; u < bas.Length; u++)
-                    scrolled[u] = bas[u] + offset;
-                mesh.uv = scrolled;
+    private static readonly RaycastHit[] RayBuf = new RaycastHit[16];
+
+    /// <summary>Nearest non-player, non-trigger hit below <paramref name="origin"/> within reach of the feet.</summary>
+    private static bool FootRay(Vector3 origin, out RaycastHit best)
+    {
+        best = default;
+        var n = Physics.RaycastNonAlloc(origin, Vector3.down, RayBuf, 2.6f, ~0, QueryTriggerInteraction.Ignore);
+        var bestDist = float.MaxValue;
+        for (var i = 0; i < n; i++)
+        {
+            var h = RayBuf[i];
+            if (h.collider == null || h.collider.GetComponentInParent<ENT_Player>() != null)
+                continue;
+            if (h.distance < bestDist)
+            {
+                bestDist = h.distance;
+                best = h;
             }
         }
+        if (bestDist == float.MaxValue)
+            return false;
+        // Things you hold or that lie around (props, handholds) shield you from the floor.
+        return SurfaceFilter.IsSupportCollider(best.collider);
     }
 
-    private void EnsureTiling()
+    private void Queue(Component host, Transform root)
     {
-        // TextureWorldScale is now meters-per-tile (higher = larger pattern).
-        var meters = Mathf.Clamp(_cfg.TextureWorldScale.Value, 16f, 256f);
-        LavaTexture.MetersPerTile = meters;
-        LavaMaterials.SetTiling(1f); // identity ST; real scale is mesh UV
-    }
-
-    private OverlayBakeStatus AttachOverlay(Component host)
-    {
-        if (host == null)
-            return OverlayBakeStatus.Empty;
+        if (host == null || root == null)
+            return;
         var id = host.GetInstanceID();
-        if (_overlays.TryGetValue(id, out var existing) && existing != null)
-            return OverlayBakeStatus.Skipped;
-
-        EnsureTiling();
-        LavaMaterials.InvalidateIfSpriteFallback();
-        var mat = LavaMaterials.GetCrust();
-        var result = LavaOverlayBuilder.Build(host, _cfg, mat, _excludedColliders);
-        if (result.Status == OverlayBakeStatus.Built && result.Root != null)
+        var now = Time.realtimeSinceStartup;
+        if (_jobs.TryGetValue(id, out var job))
         {
-            _overlays[id] = result.Root;
-            _bakeInactiveAtCommit[id] = result.Inactive;
-            var minUp = LevelGeom.MinUpDot(Mathf.Max(_cfg.MaxTiltDegrees.Value, 35f));
-            CoverageProbe.ProbeLevel(host, result.Root, _cfg, minUp);
+            // Re-activation: scan again for renderers that were switched on.
+            job.ScansLeft = Mathf.Max(job.ScansLeft, 3);
+            job.NextScan = Mathf.Min(job.NextScan, now + 0.1f);
+            return;
         }
-        return result.Status;
+
+        job = new LevelJob
+        {
+            Host = host,
+            Root = root,
+            Name = host.name,
+            NextScan = now + ScanDelays[0],
+        };
+        SurfaceFilter.CollectFarLods(root, job.FarLods);
+        _jobs[id] = job;
+        RunTrace.Event("BAKE", $"queue '{host.name}' root='{root.name}'");
     }
 
-    private void RemoveOverlay(int id)
+    private void Process(float budgetMs)
     {
-        _bakeInactiveAtCommit.Remove(id);
-        if (!_overlays.TryGetValue(id, out var root))
+        if (_jobs.Count == 0)
             return;
-        _overlays.Remove(id);
-        if (root == null)
+
+        _sw.Restart();
+        _builder.Deadline = Stopwatch.GetTimestamp() + (long)(budgetMs * Stopwatch.Frequency / 1000.0);
+        var now = Time.realtimeSinceStartup;
+
+        // 1. Go on with a build that paused in an earlier frame.
+        if (_build != null && !StepBuild())
             return;
-        root.DisposeMeshes();
-        Object.Destroy(root.gameObject);
+
+        var settings = new SkinSettings
+        {
+            MinUpDot = LevelGeom_MinUp(),
+            Lift = Mathf.Clamp(_cfg.SurfaceLift.Value, 0.002f, 0.2f),
+            HeightNoise = Mathf.Clamp(_cfg.HeightNoise.Value, 0f, 0.3f),
+            CurtainLength = Mathf.Clamp(_cfg.CurtainLength.Value, 0f, 6f),
+            MinPieceArea = Mathf.Clamp(_cfg.MinPieceArea.Value, 0f, 20f),
+            MinPieceWidth = Mathf.Clamp(_cfg.MinPieceWidth.Value, 0f, 2f),
+            SafeCenter = _safeCenter,
+            SafeRadius = _safeRadius,
+        };
+
+        List<int>? dead = null;
+        foreach (var kv in _jobs)
+        {
+            var job = kv.Value;
+            if (job.Host == null || job.Root == null)
+            {
+                (dead ??= new List<int>()).Add(kv.Key);
+                continue;
+            }
+
+            // 2. Scans: a few renderers at a time.
+            if (job.ScanList == null && job.ScansLeft > 0 && now >= job.NextScan)
+                StartScan(job, now);
+            if (job.ScanList != null && !StepScan(job, budgetMs))
+                return;
+
+            // 3. Builds: one renderer at a time, each may pause and go on next frame.
+            var guard = job.Queue.Count;
+            while (job.Queue.Count > 0 && guard-- > 0)
+            {
+                if (_sw.Elapsed.TotalMilliseconds > budgetMs)
+                    return;
+                var mr = job.Queue.Dequeue();
+                if (mr == null || LavaPatch.HasSkin(mr))
+                    continue;
+                var mf = mr.GetComponent<MeshFilter>();
+                if (mf == null || mf.sharedMesh == null)
+                    continue;
+                if (!MeshReader.TryGet(mf.sharedMesh, out var data))
+                {
+                    job.Queue.Enqueue(mr); // GPU copy still running
+                    continue;
+                }
+                if (data != null && settings.CurtainLength > 0.001f && !CollectNeighbors(job, mr, settings.CurtainLength))
+                {
+                    job.Queue.Enqueue(mr); // neighbor meshes still copying from the GPU
+                    continue;
+                }
+                job.Done.Add(mr.GetInstanceID());
+                if (data == null)
+                    continue;
+                _build = _builder.Build(mr, data, kv.Key, settings, _neighbors);
+                _buildJob = job;
+                _buildOwner = kv.Key;
+                if (!StepBuild())
+                    return;
+            }
+
+            if (job.Queue.Count == 0 && job.ScansLeft == 0 && job.ScanList == null && _buildJob != job && !job.Reported)
+            {
+                job.Reported = true;
+                Report(job);
+            }
+        }
+
+        if (dead != null)
+        {
+            foreach (var id in dead)
+                _jobs.Remove(id);
+        }
+    }
+
+    /// <summary>
+    /// Fills <see cref="_neighbors"/> with the solid renderers around and below <paramref name="mr"/>,
+    /// where its curtains can hang. False while some of their meshes are still being read.
+    /// </summary>
+    private bool CollectNeighbors(LevelJob job, MeshRenderer mr, float curtainLength)
+    {
+        _neighbors.Clear();
+        var b = mr.bounds;
+        var reach = curtainLength * 4f + 0.5f;
+        var region = new Bounds(b.center + Vector3.down * (reach * 0.5f), b.size + new Vector3(1.4f, reach + 0.6f, 1.4f));
+        var pending = false;
+        foreach (var other in job.Solids)
+        {
+            if (_neighbors.Count >= MaxNeighbors)
+                break;
+            if (other == null || other == mr || !other.enabled || !other.bounds.Intersects(region))
+                continue;
+            var mf = other.GetComponent<MeshFilter>();
+            if (mf == null || mf.sharedMesh == null)
+                continue;
+            if (!MeshReader.TryGet(mf.sharedMesh, out var data))
+            {
+                pending = true;
+                continue;
+            }
+            if (data != null)
+                _neighbors.Add((other, data));
+        }
+        if (!pending)
+            return true;
+        var id = mr.GetInstanceID();
+        job.Waits.TryGetValue(id, out var waits);
+        job.Waits[id] = waits + 1;
+        return waits >= MaxNeighborWait; // do not wait for ever: build with what is there
+    }
+
+    /// <summary>Runs the current build until it ends (true) or pauses for the frame budget (false).</summary>
+    private bool StepBuild()
+    {
+        var job = _buildJob;
+        var t0 = Stopwatch.GetTimestamp();
+        bool paused;
+        try
+        {
+            paused = _build!.MoveNext();
+        }
+        catch (System.Exception e)
+        {
+            Plugin.LogInfo($"Lava: build in '{job?.Name}': {e.GetType().Name}: {e.Message}");
+            paused = false;
+        }
+        if (job != null)
+            job.BuildMs += (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
+        if (paused)
+            return false;
+
+        _build = null;
+        _buildJob = null;
+        var patch = _builder.Result;
+        if (patch != null && job != null && _jobs.ContainsKey(_buildOwner))
+        {
+            job.Patches++;
+            job.Triangles += patch.TriangleCount;
+            job.SkinTris += patch.SkinTriangles;
+            if (!_cfg.ShowVisuals.Value && patch.Renderer != null)
+                patch.Renderer.enabled = false;
+        }
+        return true;
+    }
+
+    private void StartScan(LevelJob job, float now)
+    {
+        var index = ScanDelays.Length - job.ScansLeft;
+        job.ScansLeft--;
+        job.NextScan = now + (job.ScansLeft > 0 ? ScanDelays[Mathf.Clamp(index + 1, 0, ScanDelays.Length - 1)] : 0f);
+        job.Reported = false;
+        job.ScanList = job.Root.GetComponentsInChildren<MeshRenderer>(false);
+        job.ScanIndex = 0;
+        Physics.SyncTransforms();
+    }
+
+    /// <summary>Checks renderers of the running scan; false when the frame budget ran out first.</summary>
+    private bool StepScan(LevelJob job, float budgetMs)
+    {
+        var list = job.ScanList!;
+        var added = 0;
+        while (job.ScanIndex < list.Length)
+        {
+            if ((job.ScanIndex & 15) == 0 && _sw.Elapsed.TotalMilliseconds > budgetMs)
+                return false;
+            var mr = list[job.ScanIndex++];
+            if (mr == null)
+                continue;
+            var id = mr.GetInstanceID();
+            var reject = job.Done.Contains(id) && job.SolidIds.Contains(id)
+                ? RendererReject.Ok
+                : SurfaceFilter.Check(mr, mr.GetComponent<MeshFilter>(), job.FarLods);
+            if (reject is RendererReject.Ok or RendererReject.Name or RendererReject.NoPhysics or RendererReject.LodLevel &&
+                job.SolidIds.Add(id))
+                job.Solids.Add(mr);
+            if (job.Done.Contains(id))
+                continue;
+            if (reject != RendererReject.Ok)
+            {
+                // NoPhysics and Disabled may change once the level switches objects on.
+                var final = reject != RendererReject.NoPhysics && reject != RendererReject.Disabled;
+                if (final)
+                    job.Done.Add(id);
+                if (final || job.ScansLeft == 0)
+                    job.Rejects[reject] = (job.Rejects.TryGetValue(reject, out var c) ? c : 0) + 1;
+                continue;
+            }
+            job.Done.Add(id);
+            job.Queue.Enqueue(mr);
+            added++;
+        }
+        job.ScanList = null;
+        if (added > 0)
+            RunTrace.Detail("BAKE", $"scan '{job.Name}' +{added} renderers (scans left {job.ScansLeft})");
+        return true;
+    }
+
+    private void Report(LevelJob job)
+    {
+        var rejects = new System.Text.StringBuilder();
+        foreach (var kv in job.Rejects)
+            rejects.Append($"{kv.Key}={kv.Value} ");
+        var region = "";
+        if (job.Host is M_Level lv)
+        {
+            region = $" region='{(lv.region != null ? lv.region.regionName : "?")}'" +
+                     $" sub='{(lv.subRegion != null ? lv.subRegion.subregionName : "?")}'";
+        }
+        Plugin.LogInfo(
+            $"Lava: '{job.Name}'{region} skins={job.Patches} tris={job.Triangles} skinTris={job.SkinTris} " +
+            $"buildMs={job.BuildMs:F0} t={Time.realtimeSinceStartup:F0}s " +
+            $"smallPieces={_builder.PiecesSkipped} " +
+            $"gpuReads={MeshReader.GpuReads} gpuFails={MeshReader.GpuFails} skipped[{rejects}]" +
+            (MeshReader.GpuFails > 0 ? $" lastError='{MeshReader.LastError}'" : ""));
+        _builder.ResetCounters();
+        if (_cfg.AutoScore.Value)
+            CoverageProbe.ProbeLevel(job.Host, job.Root, LevelGeom_MinUp(), _cfg.ContactTolerance.Value);
+    }
+
+    private static void DestroyPatches(int ownerId)
+    {
+        var live = LavaPatch.Live;
+        for (var i = live.Count - 1; i >= 0; i--)
+        {
+            var p = live[i];
+            if (p != null && p.OwnerId == ownerId)
+                p.Kill();
+        }
     }
 }

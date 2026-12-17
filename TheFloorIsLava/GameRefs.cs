@@ -108,12 +108,6 @@ internal static class GameRefs
         catch { return false; }
     }
 
-    /// <summary>True when vanilla is in-game and not on the title menu shell.</summary>
-    public static bool IsActiveRunSession()
-    {
-        return IsInGame() && !IsOnMainMenu();
-    }
-
     /// <summary>Log once whether required reflection targets resolved.</summary>
     public static void LogReflectionStatus()
     {
@@ -137,7 +131,7 @@ internal static class GameRefs
             if (local != null && local.gameObject.activeInHierarchy)
                 return local;
 
-            foreach (var candidate in UnityEngine.Object.FindObjectsOfType<ENT_Player>())
+            foreach (var candidate in UnityEngine.Object.FindObjectsByType<ENT_Player>(FindObjectsSortMode.None))
             {
                 if (candidate != null && candidate.gameObject.activeInHierarchy && InRun(candidate))
                     return candidate;
@@ -174,7 +168,7 @@ internal static class GameRefs
             if (ModState.RunActive)
                 return false;
             if (_menuManager == null)
-                _menuManager = UnityEngine.Object.FindObjectOfType<MenuManager>();
+                _menuManager = UnityEngine.Object.FindFirstObjectByType<MenuManager>();
             if (_menuManager == null)
                 return false;
             if (!_menuManager.gameObject.activeInHierarchy)
@@ -208,7 +202,7 @@ internal static class GameRefs
             }
 
             if (_menuManager == null)
-                _menuManager = UnityEngine.Object.FindObjectOfType<MenuManager>();
+                _menuManager = UnityEngine.Object.FindFirstObjectByType<MenuManager>();
             if (_menuManager == null)
                 return false;
             if (!_menuManager.gameObject.activeInHierarchy)
@@ -276,20 +270,13 @@ internal static class GameRefs
         return body + Vector3.down * (grounded ? 1.5f : 0.8f);
     }
 
-    /// <summary>
-    /// Y coordinate for lava vertical checks. Does not snap to floor below when airborne.
-    /// </summary>
-    public static float LavaVerticalCheckY(ENT_Player player)
+    /// <summary>The game's own "feet on the ground" flag (true when the field is missing).</summary>
+    public static bool IsGroundedNow(ENT_Player player)
     {
-        var body = player.transform.position;
-        var grounded = IsGrounded != null && (bool)IsGrounded.GetValue(player)!;
-        if (grounded)
-        {
-            if (Physics.Raycast(body + Vector3.up * 0.3f, Vector3.down, out var hit, 2f, ~0, QueryTriggerInteraction.Ignore))
-                return hit.point.y + 0.05f;
-        }
-
-        return body.y - 0.9f;
+        if (IsGrounded == null)
+            return true;
+        try { return (bool)IsGrounded.GetValue(player)!; }
+        catch { return true; }
     }
 
     public static void SetInfiniteStamina(ENT_Player player, bool on)
@@ -449,8 +436,8 @@ internal static class GameRefs
         catch { return player.transform.forward; }
     }
 
-    /// <summary>True when both grab inputs are held.</summary>
-    public static bool BothHandsGrabbing(ENT_Player player)
+    /// <summary>True when both grab buttons are held (input only, not "hand holds something").</summary>
+    public static bool BothGrabButtonsHeld(ENT_Player player)
     {
         try
         {
@@ -458,28 +445,11 @@ internal static class GameRefs
                 return true;
         }
         catch { /* ignore */ }
-
         if (Hands == null || Hands.GetValue(player) is not Array arr || arr.Length < 2)
             return false;
         var h0 = arr.GetValue(0);
         var h1 = arr.GetValue(1);
-        if (h0 == null || h1 == null)
-            return false;
-
-        if (IsHandFireButtonPressed(h0) && IsHandFireButtonPressed(h1))
-            return true;
-
-        if (IsHoldingM != null)
-        {
-            try
-            {
-                if ((bool)IsHoldingM.Invoke(h0, null)! && (bool)IsHoldingM.Invoke(h1, null)!)
-                    return true;
-            }
-            catch { /* ignore */ }
-        }
-
-        return false;
+        return h0 != null && h1 != null && IsHandFireButtonPressed(h0) && IsHandFireButtonPressed(h1);
     }
 
     private static bool IsHandFireButtonPressed(object hand)
@@ -558,30 +528,4 @@ internal static class GameRefs
         catch { /* ignore */ }
     }
 
-    /// <summary>Grab held this frame, with mouse-button fallback per hand index.</summary>
-    public static bool IsHandGrabHeld(object hand, int index)
-    {
-        if (IsHandFireButtonPressed(hand))
-            return true;
-        try
-        {
-            if (index == 0 && Input.GetMouseButton(0))
-                return true;
-            if (index == 1 && Input.GetMouseButton(1))
-                return true;
-        }
-        catch { /* ignore */ }
-        return false;
-    }
-
-    /// <summary>Set the vanilla run-ended flag so scoring and UI stop.</summary>
-    public static bool ForceEndRun()
-    {
-        try
-        {
-            CL_GameManager.runHasEnded = true;
-            return true;
-        }
-        catch { return false; }
-    }
 }

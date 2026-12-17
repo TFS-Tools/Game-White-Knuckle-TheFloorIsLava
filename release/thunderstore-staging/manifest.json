@@ -1,8 +1,8 @@
 {
     "name": "The_Floor_Is_Lava",
-    "version_number": "1.29.13",
-    "website_url": "https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava",
-    "description": "The floor is lava. Heat bar + hearts HUD, overlay lava on floors, fan-to-cool spots, grip regen on heat. Requires BepInEx.",
+    "version_number": "2.0.0",
+    "website_url": "https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava",
+    "description": "Every floor and beam in all regions becomes lava, with overflow curtains. Heat bar + hearts, burn only in lava, fan to cool.",
     "dependencies": [
         "BepInEx-BepInExPack-5.4.2305"
     ]

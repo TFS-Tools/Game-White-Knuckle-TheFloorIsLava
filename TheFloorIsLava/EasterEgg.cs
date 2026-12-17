@@ -19,7 +19,6 @@ internal sealed class EasterEgg
 
     public EasterEgg(Config cfg) => _cfg = cfg;
 
-    public bool Triggered => _triggered;
     public bool Done => _propSpawned;
     /// <summary>True during the rip animation, before the 3D prop spawns.</summary>
     public bool Animating => _triggered && !_propSpawned;
@@ -64,9 +63,11 @@ internal sealed class EasterEgg
             return;
         }
 
-        var lookDown = true;
+        // Look straight down, crouch, and hold both grab buttons (not grip a wall: climbing must never trigger it).
+        var lookDown = GameRefs.LookForward(player).y < _cfg.EasterEggLookDownThreshold.Value;
         var crouch = GameRefs.IsCrouching(player);
-        var grab = GameRefs.BothHandsGrabbing(player);
+        var grab = GameRefs.BothGrabButtonsHeld(player) && GameRefs.IsGroundedNow(player) &&
+                   !GameRefs.IsPlayerAnchored(player);
         var all = lookDown && crouch && grab;
 
         if (all)
@@ -201,7 +202,7 @@ internal sealed class EasterEgg
         if (template == null || !template.gameObject.activeInHierarchy)
         {
             _cachedPropTemplate = null;
-            foreach (var p in Object.FindObjectsOfType<CL_Prop>())
+            foreach (var p in Object.FindObjectsByType<CL_Prop>(FindObjectsSortMode.None))
             {
                 if (p != null && p.gameObject != null && p.gameObject.activeInHierarchy)
                 {
@@ -298,7 +299,7 @@ internal sealed class EasterEgg
             var rb = clone.GetComponent<Rigidbody>() ?? clone.GetComponentInChildren<Rigidbody>();
             if (rb != null)
             {
-                rb.velocity = Vector3.zero;
+                rb.linearVelocity = Vector3.zero;
                 rb.angularVelocity = Vector3.zero;
                 rb.useGravity = true;
                 rb.isKinematic = false;
@@ -339,8 +340,8 @@ internal sealed class EasterEgg
 
         var rb = go.AddComponent<Rigidbody>();
         rb.mass = 0.6f;
-        rb.drag = 0.4f;
-        rb.angularDrag = 0.6f;
+        rb.linearDamping = 0.4f;
+        rb.angularDamping = 0.6f;
         rb.useGravity = true;
         rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
         rb.interpolation = RigidbodyInterpolation.Interpolate;
@@ -376,7 +377,7 @@ internal sealed class EasterEgg
 
         var faceH = TabletThickness * 3f;
         var faceW = TabletLength;
-        var faceMat = HeatBarShaders.CreateWorldFaceMaterial();
+        var faceMat = HeatBarPattern.CreateWorldFaceMaterial();
         var borderMat = BuildEmissiveSolid(new Color(0.78f, 0.80f, 0.84f, 1f), 0.9f, "Border");
 
         var border = GameObject.CreatePrimitive(PrimitiveType.Quad);

@@ -1,4 +1,4 @@
-// Main-menu background lava (same HybridDeck bake as in-run) + splash text.
+// Main-menu background lava (same skin bake as in a run) + splash text.
 
 using TheFloorIsLava.Lava;
 using UnityEngine;
@@ -28,9 +28,6 @@ internal sealed class MainMenuDecorator
         _lava = new LavaField(cfg);
     }
 
-    public void RescaleUvs(float fromMeters, float toMeters) =>
-        _lava.RescaleUvs(fromMeters, toMeters);
-
     public void OnGeometryLoaded(GameObject levelRoot)
     {
         if (!GameRefs.IsMenuShellActive() && !GameRefs.IsOnMainMenu())
@@ -41,8 +38,6 @@ internal sealed class MainMenuDecorator
         _scene = levelRoot.scene;
         if (!_scene.IsValid())
             return;
-
-        LavaMaterials.InvalidateIfSpriteFallback();
 
         _center = ComputeLevelCenter(levelRoot);
         _active = true;
@@ -79,7 +74,6 @@ internal sealed class MainMenuDecorator
             return;
         }
 
-        LavaMaterials.InvalidateIfSpriteFallback();
         var origin = Camera.main != null ? Camera.main.transform.position : _center;
         _lava.TickDecor(origin, dt);
 
@@ -92,15 +86,6 @@ internal sealed class MainMenuDecorator
             if (_lava.Count != before)
                 Plugin.LogInfo($"Menu lava: retry #{_retryCount} pieces={_lava.Count}");
         }
-    }
-
-    public void Rebake()
-    {
-        if (_decoratedRoot == null || !_active)
-            return;
-        _lava.Clear();
-        BakeMenuRoot(_decoratedRoot);
-        Plugin.LogInfo($"LipTune: rebaked menu lava ({_lava.Count} pieces).");
     }
 
     public void Stop()
@@ -127,18 +112,12 @@ internal sealed class MainMenuDecorator
         if (!_cfg.ShowVisuals.Value)
             return;
 
-        LavaMaterials.InvalidateIfSpriteFallback();
         _lava.BakeSceneRoot(root);
-        foreach (var level in root.GetComponentsInChildren<M_Level>(true))
-        {
-            if (level != null)
-                _lava.OnLevelActivated(level);
-        }
     }
 
     private void TryDecorateExistingBackground()
     {
-        var menu = Object.FindObjectOfType<MenuManager>();
+        var menu = Object.FindFirstObjectByType<MenuManager>();
         if (menu == null)
             return;
 

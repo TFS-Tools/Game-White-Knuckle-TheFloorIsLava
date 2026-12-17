@@ -1,4 +1,4 @@
-// Magma materials: crust + additive glow + drip strip. UV scroll is applied to meshes (Sprites ignore ST).
+// Magma materials: crust (top), additive glow (top) and curtain (edges). Made once at plugin start.
 
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -9,17 +9,18 @@ internal static class LavaMaterials
 {
     private static Material? _crust;
     private static Material? _glow;
-    private static Material? _drip;
-    private static Material? _hang;
-    private static Material? _haze;
+    private static Material? _curtain;
+    private static Material? _curtainGlow;
     private static float _time;
     private static string _shaderName = "";
     private static bool _logged;
 
-    /// <summary>Current UV scroll offset — LavaField adds this to mesh UV2 bases.</summary>
-    public static Vector2 UvOffset { get; private set; }
+    private static Vector2 _uvOffset;
 
-    public static Material? Get() => GetCrust();
+    private const float SurfaceGlow = 0.69f; // brightness of the lava surface glow layer
+    private const float CurtainGlow = 0.62f; // brightness of the curtain glow layer
+    private const float CurtainBase = 0.75f; // brightness of the curtain base layer
+    private const float CurtainAlpha = 0.8f; // opacity of the curtains
 
     public static Material? GetCrust()
     {
@@ -33,26 +34,18 @@ internal static class LavaMaterials
         return _glow;
     }
 
-    public static Material? GetDrip()
+    public static Material? GetCurtain()
     {
         Ensure();
-        return _drip;
+        return _curtain;
     }
 
-    /// <summary>Untextured hot orange used for lips and drips so they are not sampled from the dark crust.</summary>
-    public static Material? GetHang()
+    /// <summary>Additive glow drawn over the curtains, so they shine like the hot surface.</summary>
+    public static Material? GetCurtainGlow()
     {
         Ensure();
-        return _hang ?? _drip;
+        return _curtainGlow;
     }
-
-    public static Material? GetHaze()
-    {
-        Ensure();
-        return _haze ?? _hang;
-    }
-
-    public static void SetTiling(float worldScale) { }
 
     public static void Reload()
     {
@@ -60,17 +53,14 @@ internal static class LavaMaterials
             Object.Destroy(_crust);
         if (_glow != null)
             Object.Destroy(_glow);
-        if (_drip != null)
-            Object.Destroy(_drip);
-        if (_hang != null)
-            Object.Destroy(_hang);
-        if (_haze != null)
-            Object.Destroy(_haze);
+        if (_curtain != null)
+            Object.Destroy(_curtain);
+        if (_curtainGlow != null)
+            Object.Destroy(_curtainGlow);
         _crust = null;
         _glow = null;
-        _drip = null;
-        _hang = null;
-        _haze = null;
+        _curtain = null;
+        _curtainGlow = null;
         _shaderName = "";
         _logged = false;
         Ensure();
@@ -83,41 +73,41 @@ internal static class LavaMaterials
 
         _time += dt;
 
-        // Magma crawl at 25% of prior speed (mesh UV scroll via LavaField).
+        // Slow magma crawl; the glow layer drifts another way, so the surface churns.
         var ox = Mathf.Repeat(_time * 0.0045f, 8f);
         var oy = Mathf.Repeat(_time * 0.00275f + Mathf.Sin(_time * 0.2f) * 0.01f, 8f);
-        UvOffset = new Vector2(ox, oy);
+        _uvOffset = new Vector2(ox, oy);
 
         // Slow noise pulse: glassy crust, bright additive glow.
         var breathe = Mathf.PerlinNoise(_time * 0.045f, 0.35f);
         var shine = Mathf.PerlinNoise(_time * 0.028f + 4.2f, 1.6f);
         var alpha = Mathf.Lerp(0.30f, 0.52f, breathe);
         // Half the previous bloom: same haze presence, about half the hot core.
-        var glow = Mathf.Lerp(1.7f, 2.9f, shine);
-        ApplyColor(_crust, new Color(1f, 0.72f, 0.38f, alpha));
+        var glow = Mathf.Lerp(1.7f, 2.9f, shine) * SurfaceGlow;
+        ApplyColor(_crust, new Color(0.85f, 0.6f, 0.32f, alpha));
+        SetOffset(_crust, _uvOffset);
 
         if (_glow != null)
         {
             ApplyColor(_glow, new Color(1.05f * glow, 0.42f * glow, 0.09f * glow, Mathf.Lerp(0.5f, 0.82f, shine)));
-            SetOffset(_glow, new Vector2(ox * 1.15f, oy * 0.9f));
+            SetOffset(_glow, new Vector2(-oy * 1.3f + 0.37f, ox * 0.8f + 0.11f));
         }
 
-        if (_drip != null)
+        if (_curtain != null)
         {
-            var dPulse = Mathf.Lerp(0.85f, 1.25f, shine);
-            ApplyColor(_drip, new Color(1.4f * dPulse, 0.62f * dPulse, 0.16f * dPulse, Mathf.Lerp(0.55f, 0.9f, breathe)));
+            // Curtain UV v grows downward; a falling offset moves the pattern down (flow).
+            ApplyColor(_curtain, new Color(1.7f * CurtainBase, 0.85f * CurtainBase, 0.3f * CurtainBase, CurtainAlpha));
+            SetOffset(_curtain, new Vector2(ox * 0.3f, Mathf.Repeat(-_time * 0.1f, 8f)));
         }
-
-        if (_hang != null)
-            ApplyColor(_hang, new Color(1.45f, 0.58f, 0.1f, 0.95f));
-        if (_haze != null)
+        if (_curtainGlow != null)
         {
-            var hazeA = Mathf.Lerp(0.16f, 0.30f, breathe);
-            ApplyColor(_haze, new Color(1.15f, 0.48f, 0.08f, hazeA));
+            // The surface glow factor is taken out again, so curtains use only their own factor.
+            var cg = glow / SurfaceGlow * CurtainGlow;
+            ApplyColor(_curtainGlow, new Color(1.2f * cg, 0.5f * cg, 0.12f * cg, Mathf.Lerp(0.6f, 0.9f, shine) * CurtainAlpha));
+            SetOffset(_curtainGlow, new Vector2(0.21f - ox * 0.5f, Mathf.Repeat(-_time * 0.16f, 8f)));
         }
     }
 
-    public static void InvalidateIfSpriteFallback() => Ensure();
 
     private static void Ensure()
     {
@@ -153,39 +143,25 @@ internal static class LavaMaterials
         ApplyColor(_glow, new Color(1.15f, 0.4f, 0.06f, 0.5f));
         _glow.mainTextureScale = Vector2.one;
 
-        _drip = new Material(shader) { name = "TheFloorIsLava_DripMat" };
-        ApplyMap(_drip, LavaTexture.DripStrip());
-        ForceAlphaBlend(_drip, depthWrite: false);
-        ApplyColor(_drip, new Color(1.1f, 0.45f, 0.1f, LavaTexture.BaseAlpha));
-        _drip.mainTextureScale = Vector2.one;
-        if (_drip.HasProperty("_ColorMode"))
-            _drip.SetFloat("_ColorMode", 0f);
-        if (_drip.HasProperty("_Cull"))
-            _drip.SetFloat("_Cull", 0f);
+        _curtain = new Material(shader) { name = "TheFloorIsLava_Curtain" };
+        ApplyMap(_curtain, tex);
+        ForceAlphaBlend(_curtain, depthWrite: false);
+        ApplyColor(_curtain, new Color(1.3f, 0.62f, 0.2f, 1f));
+        if (_curtain.HasProperty("_ColorMode"))
+            _curtain.SetFloat("_ColorMode", 0f);
+        _curtain.renderQueue = (int)RenderQueue.Transparent + 20;
 
-        var white = Texture2D.whiteTexture;
-        _hang = new Material(shader) { name = "TheFloorIsLava_Hang" };
-        ApplyMap(_hang, white);
-        ForceAlphaBlend(_hang, depthWrite: false);
-        ApplyColor(_hang, new Color(1.35f, 0.55f, 0.08f, 0.92f));
-        if (_hang.HasProperty("_Cull"))
-            _hang.SetFloat("_Cull", 0f);
-        _hang.renderQueue = (int)RenderQueue.Transparent + 20;
-
-        var hazeShader = FindAdditiveShader() ?? shader;
-        _haze = new Material(hazeShader) { name = "TheFloorIsLava_Haze" };
-        ApplyMap(_haze, white);
-        ForceAdditive(_haze, depthWrite: false);
-        ApplyColor(_haze, new Color(1.1f, 0.45f, 0.08f, 0.22f));
-        if (_haze.HasProperty("_Cull"))
-            _haze.SetFloat("_Cull", 0f);
-        _haze.renderQueue = (int)RenderQueue.Transparent + 5;
+        _curtainGlow = new Material(glowShader) { name = "TheFloorIsLava_CurtainGlow" };
+        ApplyMap(_curtainGlow, tex);
+        ForceAdditive(_curtainGlow, depthWrite: false);
+        ApplyColor(_curtainGlow, new Color(1.6f, 0.65f, 0.15f, 0.75f));
+        _curtainGlow.renderQueue = (int)RenderQueue.Transparent + 25;
 
         if (!_logged)
         {
             _logged = true;
             Plugin.LogInfo(
-                $"Lava materials: crust='{_shaderName}' glow='{glowShader.name}' drip=on " +
+                $"Lava materials: crust='{_shaderName}' glow='{glowShader.name}' curtain=on " +
                 $"uv={LavaTexture.MetersPerTile:F0}m/tile + mesh scroll.");
         }
     }

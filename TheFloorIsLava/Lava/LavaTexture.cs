@@ -20,13 +20,10 @@ internal static class LavaTexture
     }
 
     private static Texture2D? _active;
-    private static Texture2D? _drip;
     private static bool _loaded;
 
     /// <summary>One full texture cycle spans this many world meters (larger = bigger pattern).</summary>
     public static float MetersPerTile { get; set; } = 40f;
-
-    public static float PreferredWorldScale => 1f / Mathf.Max(8f, MetersPerTile);
 
     /// <summary>World XZ → UV. Scale is baked into UVs because Sprites/Default ignores material ST.</summary>
     public static Vector2 WorldToUv(float worldX, float worldZ)
@@ -37,49 +34,10 @@ internal static class LavaTexture
 
     public static string Label => "seamless istock swirl";
 
-    public static Texture2D Base() => Crust();
-
     public static Texture2D Crust()
     {
         Ensure();
         return _active!;
-    }
-
-    public static Texture2D DripStrip()
-    {
-        if (_drip != null)
-            return _drip;
-
-        const int w = 32, h = 64;
-        var tex = new Texture2D(w, h, TextureFormat.RGBA32, mipChain: false)
-        {
-            name = "TheFloorIsLava_DripStrip",
-            wrapMode = TextureWrapMode.Clamp,
-            filterMode = FilterMode.Bilinear,
-        };
-        var glowCore = new Color(1.00f, 0.82f, 0.28f);
-        var glowFaint = new Color(0.5f, 0.1f, 0.02f);
-        for (var y = 0; y < h; y++)
-        {
-            var t = y / (float)(h - 1);
-            var heat = Color.Lerp(glowCore, glowFaint, t);
-            for (var x = 0; x < w; x++)
-            {
-                var u = x / (float)(w - 1);
-                var edge = 1f - Mathf.Abs(u - 0.5f) * 2f;
-                edge = Mathf.SmoothStep(0f, 1f, edge);
-                var mottle = Mathf.PerlinNoise(x * 0.3f, y * 0.18f) * 0.22f;
-                tex.SetPixel(x, y, new Color(
-                    Mathf.Clamp01(heat.r - mottle),
-                    Mathf.Clamp01(heat.g - mottle * 1.1f),
-                    Mathf.Clamp01(heat.b - mottle * 0.9f),
-                    edge * Mathf.Lerp(0.95f, 0f, t)));
-            }
-        }
-
-        tex.Apply(updateMipmaps: false, makeNoLongerReadable: true);
-        _drip = tex;
-        return _drip;
     }
 
     public static void ForceReload()
@@ -89,11 +47,6 @@ internal static class LavaTexture
         {
             Object.Destroy(_active);
             _active = null;
-        }
-        if (_drip != null)
-        {
-            Object.Destroy(_drip);
-            _drip = null;
         }
         Ensure();
     }

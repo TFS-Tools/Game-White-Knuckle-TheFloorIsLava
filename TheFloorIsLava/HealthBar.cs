@@ -32,9 +32,6 @@ internal sealed class HealthBar
     public RectTransform? Container => _heatContainer;
     public CanvasGroup? Group => _heatGroup;
 
-    /// <summary>Shared heat fill material factory for HUD and easter-egg prop.</summary>
-    public static Material HeatFaceMaterial => HeatBarShaders.CreateWorldFaceMaterial();
-
     /// <summary>Update hearts and optionally the heat bar (fills as heat damage accumulates).</summary>
     public void Show(ENT_Player player, float heatCurrent, float heatMax, bool showHeatBar = true, float heartDisplayMax = 0f)
     {

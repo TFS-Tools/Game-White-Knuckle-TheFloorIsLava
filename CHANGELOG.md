@@ -5,6 +5,41 @@ All notable changes to **The Floor Is Lava** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-17
+
+### Changed
+
+- **New lava system.** Lava is now a skin on the real level geometry: the upward-facing triangles of the level's visible meshes (floors, catwalks, beam and pipe tops, platforms, ramps). The old ray-sampled decks, lips and morph passes are removed.
+- No lava on very small or narrow ledges (`MinPieceArea`, `MinPieceWidth`), on decor machines such as vending machines and computer racks, or where there is no room to stand above a surface.
+- **Long glowing overflow curtains** on edges that drop off, also on beams and walkways with railings: lava spills over the rim in patches, from short runs to long sheets (default 2 m, tongues up to 8 m). They follow the side face below the edge or hang free with a slight sway, stop above floors, and the texture flows down (`CurtainLength`).
+- Curtains stay outside objects: they move out of boxes, frames and bands under a rim (also of other objects) and run down the outer faces.
+- Lava and curtains glow less; curtains are partly transparent.
+- Less stutter when rooms load: level scans and lava builds are split into small steps inside the `BakeBudgetMs` frame budget.
+- **Height noise** on the lava surface (`HeightNoise`), with darker crests and brighter troughs; the glow layer flows in another direction than the crust.
+- Works in **all regions** without asset name lists: Silos, Pipeworks, Habitation, Abyss, Nest, Core, Chimney and later updates. Surfaces are chosen by components, materials and physics only.
+- Lava skins are children of their level renderers, so they move, hide, break and unload with the level.
+- Damage matches the visuals: you burn only when you stand (grounded) on a spot that has a lava skin.
+- Lava builds over several frames (`BakeBudgetMs`), so loading a level does not stall the game.
+- Round lava-free spot at the run start (`StartSafeRadius`).
+- Glass floors get lava.
+- Config trimmed to the settings that do something. New: `SurfaceLift`, `HeightNoise`, `CurtainLength`, `MinPieceArea`, `MinPieceWidth`, `ContactTolerance`, `StartSafeRadius`, `LavaDrawDistance`, `BakeBudgetMs`, `AutoTestModes`, `AutoTestLevels`, `AutoTestScreenshots`.
+- Fanning: look down and click grab three times (the old grab-cycle settings are removed).
+
+### Fixed
+
+- Compatible with the December 2026 game build (**Unity 6000.3**). Level meshes are not CPU-readable in this build; the mod reads them back from the GPU.
+- **Lava damage could switch off for a whole run by accident.** The easter egg ignored its look-down check and also counted "both hands holding a wall" as the gesture, so it started while you climbed. It now needs: look straight down, crouch, both grab buttons, and standing on the ground.
+- `MassBanisher` no longer throws a `NullReferenceException` every 0.75 s when parts of the Mass are missing.
+
+### Added
+
+- Screenshots and a preview video in `docs/media`.
+
+### Removed
+
+- Old `[LavaLips]` section, live numpad lip tuning, legacy drip ribbons, zone/scan settings, `ColorizeClassify`, unused fanning settings (`ActivationCycles`, `CoolPerCycle*`, `FullCoolStaminaFraction`, `BothHandsSyncWindow`, `HeatRecovery*`, `FullyCooledThreshold`, `RecentCoolWindow`) and other dead code.
+- `tools/score_coverage.py`, `wait_autotest.py`, `watch_autoscore.py` (replaced by the in-game coverage probe and `tools/run_autotest*.ps1`).
+
 ## [1.29.13] - 2026-08-30
 
 ### Fixed
@@ -1076,61 +1111,61 @@ First public Thunderstore-oriented package under the **The Floor Is Lava** name.
 
 - Initial Spike Balance Mod: hazard placement, separate HP bar, grip isolation experiments.
 
-[1.15.50]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.50
-[1.15.49]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.49
-[1.15.48]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.48
-[1.15.47]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.47
-[1.15.46]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.46
-[1.15.45]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.45
-[1.15.44]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.44
-[1.15.43]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.43
-[1.15.42]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.42
-[1.15.41]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.41
-[1.15.40]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.40
-[1.15.39]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.39
-[1.15.38]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.38
-[1.15.37]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.37
-[1.15.36]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.36
-[1.15.35]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.35
-[1.15.34]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.34
-[1.15.33]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.33
-[1.15.32]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.32
-[1.15.31]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.31
-[1.15.30]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.30
-[1.15.29]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.29
-[1.15.28]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.28
-[1.15.27]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.27
-[1.15.26]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.26
-[1.15.25]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.25
-[1.15.24]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.24
-[1.15.23]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.23
-[1.15.22]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.22
-[1.15.21]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.21
-[1.15.20]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.20
-[1.15.19]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.19
-[1.15.18]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.18
-[1.15.17]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.17
-[1.15.16]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.16
-[1.15.15]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.15
-[1.15.14]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.14
-[1.15.13]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.13
-[1.15.12]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.12
-[1.15.11]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.11
-[1.15.10]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.10
-[1.15.9]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.9
-[1.15.8]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.8
-[1.15.7]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.7
-[1.15.6]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.6
-[1.15.5]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.5
-[1.15.4]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.4
-[1.15.3]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.3
-[1.15.2]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.2
-[1.15.1]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.1
-[1.15.0]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.15.0
-[1.14.5]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.14.5
-[1.14.4]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.14.4
-[1.14.3]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.14.3
-[1.14.2]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.14.2
-[1.14.1]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.14.1
-[1.14.0]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.14.0
-[1.12.1]: https://github.com/knightofdemons/White-Knuckle-TheFloorIsLava/releases/tag/v1.12.1
+[1.15.50]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.50
+[1.15.49]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.49
+[1.15.48]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.48
+[1.15.47]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.47
+[1.15.46]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.46
+[1.15.45]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.45
+[1.15.44]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.44
+[1.15.43]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.43
+[1.15.42]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.42
+[1.15.41]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.41
+[1.15.40]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.40
+[1.15.39]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.39
+[1.15.38]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.38
+[1.15.37]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.37
+[1.15.36]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.36
+[1.15.35]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.35
+[1.15.34]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.34
+[1.15.33]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.33
+[1.15.32]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.32
+[1.15.31]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.31
+[1.15.30]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.30
+[1.15.29]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.29
+[1.15.28]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.28
+[1.15.27]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.27
+[1.15.26]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.26
+[1.15.25]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.25
+[1.15.24]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.24
+[1.15.23]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.23
+[1.15.22]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.22
+[1.15.21]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.21
+[1.15.20]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.20
+[1.15.19]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.19
+[1.15.18]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.18
+[1.15.17]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.17
+[1.15.16]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.16
+[1.15.15]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.15
+[1.15.14]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.14
+[1.15.13]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.13
+[1.15.12]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.12
+[1.15.11]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.11
+[1.15.10]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.10
+[1.15.9]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.9
+[1.15.8]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.8
+[1.15.7]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.7
+[1.15.6]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.6
+[1.15.5]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.5
+[1.15.4]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.4
+[1.15.3]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.3
+[1.15.2]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.2
+[1.15.1]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.1
+[1.15.0]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.15.0
+[1.14.5]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.14.5
+[1.14.4]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.14.4
+[1.14.3]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.14.3
+[1.14.2]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.14.2
+[1.14.1]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.14.1
+[1.14.0]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.14.0
+[1.12.1]: https://github.com/TFS-Tools/Game-White-Knuckle-TheFloorIsLava/releases/tag/v1.12.1

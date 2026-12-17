@@ -246,9 +246,3 @@ internal static class HeatBarPattern
         return v;
     }
 }
-
-/// <summary>Legacy alias for easter-egg 3D face material.</summary>
-internal static class HeatBarShaders
-{
-    public static Material CreateWorldFaceMaterial() => HeatBarPattern.CreateWorldFaceMaterial();
-}

@@ -10,4 +10,7 @@ internal static class ModState
 
     /// <summary>True while the player is standing on a lava zone this frame.</summary>
     public static bool OnLavaZone;
+
+    /// <summary>Heat bar fill this frame (0 = cool, 1 = full; then lava hurts HP).</summary>
+    public static float HeatFill;
 }

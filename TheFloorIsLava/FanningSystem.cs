@@ -1,41 +1,28 @@
-// Fan-to-cool lava spots, heat recovery, and gust visuals.
+// Fan-to-cool lava spots (look down, click three times) and gust visuals.
 
 using System.Collections.Generic;
 using UnityEngine;
 
 namespace TheFloorIsLava;
 
-/// <summary>Grab-cycle cooling spots that reduce lava damage under the player.</summary>
+/// <summary>Cooling spots that stop lava heat under the player for a few seconds.</summary>
 internal sealed class FanningSystem
 {
     private readonly Config _cfg;
     private readonly List<CoolingSpot> _spots = new();
-    private readonly HandCycleTracker _hand0 = new();
-    private readonly HandCycleTracker _hand1 = new();
 
-    private int _warmupCycles;
-    private float _hand0LastCycleTime = -999f;
-    private float _hand1LastCycleTime = -999f;
-    private bool _wasOnLava;
     private CoolingSpot? _attachedSpot;
 
     private static Material? _patchMaterial;
 
-    public int WarmupCycles => _warmupCycles;
     public int SpotCount => _spots.Count;
-    public float AttachedHeat => _attachedSpot?.Heat ?? 1f;
 
     public FanningSystem(Config cfg) => _cfg = cfg;
 
     public void Reset()
     {
-        _warmupCycles = 0;
-        _hand0LastCycleTime = -999f;
-        _hand1LastCycleTime = -999f;
-        _wasOnLava = false;
         _attachedSpot = null;
-        _hand0.Reset();
-        _hand1.Reset();
+        _clicks = 0;
         ClearSpots();
     }
 
@@ -49,19 +36,10 @@ internal sealed class FanningSystem
 
         if (!onLava)
         {
-            if (_wasOnLava)
-            {
-                _warmupCycles = 0;
-                _hand0.Reset();
-                _hand1.Reset();
-            }
-            _wasOnLava = false;
             _attachedSpot = null;
             UpdateSpots(dt);
             return 1f;
         }
-
-        _wasOnLava = true;
 
         var look = GameRefs.LookForward(player);
         var aimingAtFeet = look.y < -0.2f;
@@ -159,75 +137,6 @@ internal sealed class FanningSystem
                 _attachedSpot = spot;
             }
         }
-    }
-
-    private bool IsOtherHandSynced(int otherHandIndex)
-    {
-        var sync = _cfg.FanningBothHandsSyncWindow.Value;
-        var otherTime = otherHandIndex == 0 ? _hand0LastCycleTime : _hand1LastCycleTime;
-        return Mathf.Abs(Time.time - otherTime) <= sync;
-    }
-
-    private float GetGripCostPerCycle(object hand, bool bothHands)
-    {
-        var maxGrip = GameRefs.GetGripStrengthMax(hand);
-        var coolPerCycle = bothHands
-            ? _cfg.FanningCoolPerCycleBoth.Value
-            : _cfg.FanningCoolPerCycleSingle.Value;
-        var cyclesToFullCool = Mathf.Max(1, Mathf.CeilToInt(1f / coolPerCycle));
-        var totalBudget = maxGrip * _cfg.FanningFullCoolStaminaFraction.Value;
-        return bothHands
-            ? totalBudget / (cyclesToFullCool * 2f)
-            : totalBudget / cyclesToFullCool;
-    }
-
-    private void OnFanCycle(ENT_Player player, int handIndex, object primaryHand, object? otherHand, bool bothHands)
-    {
-        var now = Time.time;
-
-        if (handIndex == 0) _hand0LastCycleTime = now;
-        else _hand1LastCycleTime = now;
-        if (bothHands)
-        {
-            _hand0LastCycleTime = now;
-            _hand1LastCycleTime = now;
-        }
-
-        if (_warmupCycles < _cfg.FanningActivationCycles.Value)
-        {
-            _warmupCycles++;
-            Plugin.LogInfo($"Fanning: warmup {_warmupCycles}/{_cfg.FanningActivationCycles.Value}");
-            return;
-        }
-
-        var coolAmount = bothHands
-            ? _cfg.FanningCoolPerCycleBoth.Value
-            : _cfg.FanningCoolPerCycleSingle.Value;
-        var gripCost = GetGripCostPerCycle(primaryHand, bothHands);
-
-        if (GameRefs.GetGripStrength(primaryHand) < gripCost)
-            return;
-
-        if (bothHands && otherHand != null && GameRefs.GetGripStrength(otherHand) < gripCost)
-            return;
-
-        if (!GameRefs.DamageGripOnHand(primaryHand, gripCost))
-            return;
-
-        if (bothHands && otherHand != null && !GameRefs.DamageGripOnHand(otherHand, gripCost))
-        {
-            GameRefs.AddGripToHand(primaryHand, gripCost);
-            return;
-        }
-
-        var feet = GameRefs.FeetPosition(player);
-        var surface = SampleSurface(feet);
-        var spot = GetOrCreateSpot(feet, surface);
-        spot.Heat = Mathf.Clamp01(spot.Heat - coolAmount);
-        spot.LastFanTime = now;
-        spot.UpdateVisual(_cfg.FanningSpotRadius.Value);
-        _attachedSpot = spot;
-        GustEffect.Play(player, handIndex, bothHands);
     }
 
     private CoolingSpot GetOrCreateSpot(Vector3 anchor, (Vector3 point, Vector3 normal) surface)
@@ -342,21 +251,6 @@ internal sealed class FanningSystem
         _patchMaterial.DisableKeyword("_ALPHABLEND_ON");
         _patchMaterial.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest + 2;
         return _patchMaterial;
-    }
-
-    private sealed class HandCycleTracker
-    {
-        private bool _wasDown;
-
-        public void Reset() => _wasDown = false;
-
-        public bool Tick(object hand, int index)
-        {
-            var down = GameRefs.IsHandGrabHeld(hand, index);
-            var completed = _wasDown && !down;
-            _wasDown = down;
-            return completed;
-        }
     }
 
     private sealed class CoolingSpot

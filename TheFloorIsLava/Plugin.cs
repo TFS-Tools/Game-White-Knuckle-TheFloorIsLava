@@ -15,7 +15,7 @@ public sealed class Plugin : BaseUnityPlugin
 {
     public const string Id = "com.thefloorislava.whiteknuckle";
     public const string Name = "The Floor Is Lava";
-    public const string Version = "1.30.0";
+    public const string Version = "2.0.0";
 
     public static Plugin? Instance { get; private set; }
     private static ManualLogSource Log => Instance!.Logger;
@@ -30,7 +30,6 @@ public sealed class Plugin : BaseUnityPlugin
     private MainMenuDecorator? _menu;
     private Harmony? _harmony;
     private AutoRunner? _auto;
-    private LipTune? _lipTune;
 
     private float _offLavaTimer;
     private float _statusTimer;
@@ -52,7 +51,6 @@ public sealed class Plugin : BaseUnityPlugin
         _fan = new FanningSystem(_cfg);
         _menu = new MainMenuDecorator(_cfg);
         _auto = new AutoRunner(_cfg, _lava!);
-        _lipTune = new LipTune(_cfg);
         _harmony = new Harmony(Id);
         HarmonySetup.Apply(_harmony);
         GameRefs.LogReflectionStatus();
@@ -65,17 +63,12 @@ public sealed class Plugin : BaseUnityPlugin
             LogInfo($"AutoScore ON → BepInEx/TheFloorIsLava-autoscore-summary.txt");
         }
         if (_cfg.AutoTest.Value)
-            LogInfo("AutoTest ON → synthetic lab + boot gamemode + probe (will quit when done)");
+            LogInfo("AutoTest ON → synthetic check, then visit levels of each test mode and score coverage.");
         LavaTexture.MetersPerTile = Mathf.Clamp(_cfg.TextureWorldScale.Value, 16f, 256f);
         LavaTexture.BaseAlpha = 1f - Mathf.Clamp01(_cfg.LavaTranslucency.Value);
         LavaTexture.ForceReload();
         LavaMaterials.Reload();
-        LogInfo($"{Name} v{Version} (magma {LavaTexture.MetersPerTile:F0}m/tile, alpha={LavaTexture.BaseAlpha:F2}, mesh UVs)");
-        if (_cfg.LipTuneHotkeys.Value)
-        {
-            LogInfo("LipTune: F5–F12 (+ Alt+F5–F9). Hold Alt for HUD. Home=rebake.");
-            _lipTune!.ShowHelp();
-        }
+        LogInfo($"{Name} v{Version} (lava skins on real level geometry, {LavaTexture.MetersPerTile:F0}m/tile, alpha={LavaTexture.BaseAlpha:F2})");
         if (_cfg.RunTraceEnabled.Value)
             LogInfo($"Run trace file: {RunTrace.Path}");
     }
@@ -152,21 +145,6 @@ public sealed class Plugin : BaseUnityPlugin
         {
             LogInfo($"Update error: {e.GetType().Name}: {e.Message}");
         }
-
-        try { _lipTune?.Tick(_lava, _menu); }
-        catch (Exception e)
-        {
-            LogInfo($"LipTune: {e.GetType().Name}: {e.Message}");
-        }
-    }
-
-    private void OnGUI()
-    {
-        try { _lipTune?.OnGUI(); }
-        catch
-        {
-            // ignore overlay draw errors
-        }
     }
 
     private void Tick()
@@ -208,10 +186,11 @@ public sealed class Plugin : BaseUnityPlugin
             return;
         }
 
-        if (_cfg!.EasterEggEnabled.Value && _egg != null && !_egg.Done)
+        if (_cfg!.EasterEggEnabled.Value && _egg != null && !_egg.Done && !(_auto?.Active ?? false))
             _egg.Tick(player, Time.deltaTime, _ui!);
 
-        var eggBlocksLavaDamage = _cfg.EasterEggEnabled.Value && _egg != null && _egg.BlocksLavaDamage;
+        var eggBlocksLavaDamage = (_cfg.EasterEggEnabled.Value && _egg != null && _egg.BlocksLavaDamage) ||
+                                   (_auto != null && _auto.Active && !_auto.DamageTesting);
 
         _lava!.Tick(player, Time.deltaTime);
 
@@ -323,6 +302,8 @@ public sealed class Plugin : BaseUnityPlugin
                 _heat!.Dissipate(_cfg.HealthRegen.Value * Time.deltaTime);
         }
 
+        ModState.HeatFill = _heat!.Fill;
+
         if (_cfg.DebugLog.Value)
         {
             _statusTimer += Time.deltaTime;
@@ -333,7 +314,7 @@ public sealed class Plugin : BaseUnityPlugin
                 LogInfo(
                     $"status: onLava={onLava} heat={_heat!.Current:F0}/{_heat.Max:F0} " +
                     $"hp={GameRefs.GetPlayerHealth(player):F0} mult={lavaHeat:F2} " +
-                    $"fanWarmup={_fan?.WarmupCycles ?? 0} coolSpots={_fan?.SpotCount ?? 0} " +
+                    $"coolSpots={_fan?.SpotCount ?? 0} " +
                     $"zones={_lava.Count} candidates={candidates} " +
                     $"nearestH={(nearestHoriz < 0 ? "n/a" : nearestHoriz.ToString("F2") + "m")} " +
                     $"feet=({statusFeet.x:F1},{statusFeet.y:F1},{statusFeet.z:F1})");
@@ -366,8 +347,8 @@ public sealed class Plugin : BaseUnityPlugin
         _healthDamageTickTimer = 0f;
         _heartDisplayMax = 0f;
         _heat!.Reset(_cfg!.MaxHealth.Value);
-        // Keep queued activates from load; only wipe previous overlays.
-        _lava!.ClearOverlaysOnly();
+        // Run start rebakes the loaded levels below.
+        _lava!.Clear();
         try { _lava.ExcludeStartingFloor(player); }
         catch (Exception e) { LogInfo($"ExcludeStartingFloor: {e.Message}"); }
         try { _lava.BakeLoadedLevels(); }

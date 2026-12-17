@@ -58,26 +58,33 @@ internal static class MassBanisher
 
     public static void SuppressMass()
     {
-        try
+        // Each step on its own: in the Unity 6 build some parts can be missing early in a run.
+        var floor = DEN_DeathFloor.instance;
+        if (floor != null)
         {
-            var floor = DEN_DeathFloor.instance;
-            if (floor != null)
+            Try("DeathGooGoAway", () =>
             {
                 if (floor.IsActive())
                     floor.DeathGooGoAway(Array.Empty<string>());
                 else
                     floor.SetActive(false);
-
-                floor.SetCanKill(new[] { "false" });
-                try { floor.SetVisualActive(false); }
-                catch { /* visualRoot may be unset early in a run */ }
-            }
-
-            DEN_Face.SetActive(false);
+            });
+            Try("SetCanKill", () => floor.SetCanKill(new[] { "false" }));
+            Try("SetVisualActive", () => floor.SetVisualActive(false));
         }
+        Try("DEN_Face", () => DEN_Face.SetActive(false));
+    }
+
+    private static readonly System.Collections.Generic.HashSet<string> Reported = new();
+
+    private static void Try(string step, Action a)
+    {
+        try { a(); }
         catch (Exception e)
         {
-            Plugin.LogInfo($"MassBanisher.SuppressMass: {e.GetType().Name}: {e.Message}");
+            // Log a failing step once per session, not every 0.75 s.
+            if (Reported.Add(step))
+                Plugin.LogInfo($"MassBanisher.{step}: {e.GetType().Name}: {e.Message}");
         }
     }
 
